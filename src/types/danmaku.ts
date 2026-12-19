@@ -1,0 +1,190 @@
+export type Locale = 'zh-TW' | 'en' | 'ja';
+
+export interface LocalizedText {
+  'zh-TW': string;
+  en: string;
+  ja: string;
+}
+
+export type DifficultyId = 'easy' | 'normal' | 'hard' | 'lunatic';
+export type PlayableGirlId = 'gemini' | 'chatgpt' | 'claude';
+export type ShotTypeId = 'A' | 'B';
+export type BossCeoId =
+  | 'jensen_huang'
+  | 'mark_zuckerberg'
+  | 'elon_musk'
+  | 'sam_altman'
+  | 'dario_amodei';
+
+export type BulletShapeId =
+  | 'orb'
+  | 'rice'
+  | 'kunai'
+  | 'star'
+  | 'butterfly'
+  | 'scale'
+  | 'ring'
+  | 'needle';
+
+export type BulletColorId =
+  | 'red'
+  | 'orange'
+  | 'gold'
+  | 'green'
+  | 'cyan'
+  | 'blue'
+  | 'purple'
+  | 'pink'
+  | 'white';
+
+export interface CharacterShotProfile {
+  type: ShotTypeId;
+  name: LocalizedText;
+  summary: LocalizedText;
+  unfocusedDesc: LocalizedText;
+  focusedDesc: LocalizedText;
+  bombName: LocalizedText;
+  bombSub: LocalizedText;
+  unfocusedSpeed: number;
+  focusedSpeed: number;
+  bombDurationSec: number;
+  accentColor: string;
+}
+
+export interface PlayableCharacterDef {
+  id: PlayableGirlId;
+  name: LocalizedText;
+  epithet: LocalizedText;
+  primaryColor: string;
+  secondaryColor: string;
+  glowColor: string;
+  portraitUrl: string;
+  chibiUrl: string;
+  shots: Record<ShotTypeId, CharacterShotProfile>;
+}
+
+export interface DialogueLine {
+  speaker: 'player' | 'boss' | 'princess';
+  name: LocalizedText;
+  portraitSide: 'left' | 'right';
+  text: LocalizedText;
+}
+
+export interface SpellCardDef {
+  id: string;
+  name: LocalizedText;
+  isSpell: boolean;
+  patternId: string;
+  hp: number;
+  timeLimitSec: number;
+  bonusScore: number;
+  accentColor: string;
+  bgTint: string;
+}
+
+export interface StageWaveDef {
+  atSec: number;
+  formation: 'line_left' | 'line_right' | 'v_formation' | 'ring_drop' | 'turret_pair' | 'midboss';
+  enemyKind: 'drone' | 'turret' | 'firewall' | 'crawler' | 'midboss';
+  count: number;
+  hp: number;
+  bulletColor: BulletColorId;
+  bulletShape: BulletShapeId;
+}
+
+export interface DanmakuStageDef {
+  index: 1 | 2 | 3 | 4 | 5;
+  id: string;
+  title: LocalizedText;
+  subtitle: LocalizedText;
+  location: LocalizedText;
+  bossId: BossCeoId;
+  bossName: LocalizedText;
+  bossTitle: LocalizedText;
+  bossSpriteKey: string;
+  bossColor: string;
+  bossAccent: string;
+  theme: {
+    bgTop: string;
+    bgBottom: string;
+    gridColor: string;
+    accentGlow: string;
+    scrollStyle: 'foundry' | 'metaverse' | 'starship' | 'tower' | 'sanctuary';
+  };
+  bgmStageId: string;
+  bgmBossId: string;
+  waves: StageWaveDef[];
+  bossStartSec: number;
+  introDialogue: DialogueLine[];
+  outroDialogue: DialogueLine[];
+  phases: SpellCardDef[];
+}
+
+export interface BossHudSnapshot {
+  id: BossCeoId;
+  name: LocalizedText;
+  title: LocalizedText;
+  hp: number;
+  maxHp: number;
+  phaseIndex: number;
+  phaseTotal: number;
+  remainingPhases: number;
+  isSpell: boolean;
+  spellName: LocalizedText | null;
+  spellBonus: number;
+  spellFailed: boolean;
+  timerSec: number;
+  xNorm: number; // 0..1 position across playfield for bottom boss marker!
+}
+
+export interface CutInEvent {
+  seq: number;
+  side: 'player' | 'boss';
+  name: LocalizedText;
+  title: LocalizedText;
+  color: string;
+  accent: string;
+  portraitUrl: string;
+}
+
+export interface DanmakuHudSnapshot {
+  stageIndex: number;
+  stageTitle: LocalizedText;
+  difficulty: DifficultyId;
+  score: number;
+  hiScore: number;
+  lives: number;
+  bombs: number;
+  power: number; // 100..400 (displayed as 1.00..4.00)
+  graze: number;
+  pointValue: number;
+  fps: number;
+  bulletCount: number;
+  backend: 'webgpu' | 'webgl' | 'canvas2d';
+  focused: boolean;
+  boss: BossHudSnapshot | null;
+  dialogue: DialogueLine | null;
+  cutIn: CutInEvent | null;
+  stageBanner: { title: LocalizedText; subtitle: LocalizedText } | null;
+  spellResultToast: { seq: number; captured: boolean; bonus: number } | null;
+  bgmTitle: LocalizedText | null;
+  paused: boolean;
+  status: 'playing' | 'stage_clear' | 'victory' | 'gameover';
+}
+
+export interface DanmakuSaveData {
+  version: number;
+  updatedAt: number;
+  hiScores: Partial<Record<DifficultyId, number>>;
+  clears: Partial<Record<DifficultyId, number>>;
+  capturedSpells: Record<string, number>;
+  settings: {
+    locale: Locale;
+    muted: boolean;
+    volume: number;
+    bgmMuted: boolean;
+    bgmVolume: number;
+    autoFire: boolean;
+    playerBulletAlpha: number;
+  };
+}

@@ -1,0 +1,16 @@
+{
+  "sprites": {
+    "jensen_huang": "./sprites/bosses/jensen_huang.webp",
+    "mark_zuckerberg": "./sprites/bosses/mark_zuckerberg.webp",
+    "elon_musk": "./sprites/bosses/elon_musk.webp",
+    "sam_altman": "./sprites/bosses/sam_altman.webp",
+    "dario_amodei": "./sprites/bosses/dario_amodei.webp"
+  },
+  "portraits": {
+    "jensen_huang": "./sprites/bosses/jensen_huang_portrait.webp",
+    "mark_zuckerberg": "./sprites/bosses/mark_zuckerberg_portrait.webp",
+    "elon_musk": "./sprites/bosses/elon_musk_portrait.webp",
+    "sam_altman": "./sprites/bosses/sam_altman_portrait.webp",
+    "dario_amodei": "./sprites/bosses/dario_amodei_portrait.webp"
+  }
+}

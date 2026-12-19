@@ -1,0 +1,787 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  DanmakuHudSnapshot,
+  DanmakuSaveData,
+  DifficultyId,
+  PlayableCharacterDef,
+  ShotTypeId,
+} from '../types/danmaku';
+import { PRINCESS_DEEPSEEK } from '../data/characters';
+import { DANMAKU_STAGES, DIFFICULTIES, getStageByIndex } from '../data/stages';
+import { DanmakuEngine } from '../engine/DanmakuEngine';
+import { useI18n } from '../i18n/I18nContext';
+import { danmakuAudio } from '../systems/audio';
+import { ArcadeHud } from './ArcadeHud';
+import { DialogueOverlay } from './DialogueOverlay';
+import { SpellCutIn } from './SpellCutIn';
+
+const CABINET_W = 1120;
+const CABINET_H = 704;
+
+function formatArcadeScore(val: number): string {
+  return String(Math.max(0, Math.floor(val))).padStart(9, '0');
+}
+
+function createInitialHud(
+  difficulty: DifficultyId,
+  hiScore: number,
+): DanmakuHudSnapshot {
+  const stage1 = DANMAKU_STAGES[0];
+  return {
+    stageIndex: 1,
+    stageTitle: stage1.title,
+    difficulty,
+    score: 0,
+    hiScore,
+    lives: 3,
+    bombs: 3,
+    power: 150,
+    graze: 0,
+    pointValue: 10000,
+    fps: 60,
+    bulletCount: 0,
+    backend: 'webgpu',
+    focused: false,
+    boss: null,
+    dialogue: null,
+    cutIn: null,
+    stageBanner: { title: stage1.title, subtitle: stage1.subtitle },
+    spellResultToast: null,
+    bgmTitle: null,
+    paused: false,
+    status: 'playing',
+  };
+}
+
+export interface GameScreenProps {
+  character: PlayableCharacterDef;
+  shotType: ShotTypeId;
+  difficulty: DifficultyId;
+  hiScore: number;
+  settings: DanmakuSaveData['settings'];
+  onUpdateSettings: (patch: Partial<DanmakuSaveData['settings']>) => void;
+  onRecordRun: (result: {
+    score: number;
+    cleared?: boolean;
+    capturedSpells?: string[];
+  }) => void;
+  onRestart: () => void;
+  onReturnTitle: () => void;
+}
+
+export const GameScreen: React.FC<GameScreenProps> = ({
+  character,
+  shotType,
+  difficulty,
+  hiScore,
+  settings,
+  onUpdateSettings,
+  onRecordRun,
+  onRestart,
+  onReturnTitle,
+}) => {
+  const { pick } = useI18n();
+  const canvasHostRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<DanmakuEngine | null>(null);
+  const onRecordRunRef = useRef(onRecordRun);
+  onRecordRunRef.current = onRecordRun;
+
+  const [hud, setHud] = useState<DanmakuHudSnapshot>(() =>
+    createInitialHud(difficulty, hiScore),
+  );
+  const [capturedCount, setCapturedCount] = useState<number>(0);
+  const [scale, setScale] = useState<number>(1);
+
+  const showPerf = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('perf') === '1';
+  }, []);
+
+  // Responsive cabinet scaling so 600×680 playfield + 488×688 side HUD
+  // fit comfortably inside 1280×720, 1440×900, and compact viewports without clipping.
+  useEffect(() => {
+    const computeScale = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const sx = (vw - 16) / CABINET_W;
+      const sy = (vh - 16) / CABINET_H;
+      const next = Math.max(0.45, Math.min(1.18, sx, sy));
+      setScale(next);
+    };
+    computeScale();
+    window.addEventListener('resize', computeScale);
+    return () => window.removeEventListener('resize', computeScale);
+  }, []);
+
+  // Mount & start DanmakuEngine
+  useEffect(() => {
+    const host = canvasHostRef.current;
+    if (!host) return;
+
+    const engine = new DanmakuEngine({
+      container: host,
+      characterId: character.id,
+      shotType,
+      difficulty,
+      hiScore,
+      autoFire: settings.autoFire,
+      playerBulletAlpha: settings.playerBulletAlpha,
+      onHudUpdate: (snap) => {
+        setHud(snap);
+      },
+      onRunEnd: (result) => {
+        setCapturedCount(result.capturedSpells.length);
+        onRecordRunRef.current({
+          score: result.score,
+          cleared: result.cleared,
+          capturedSpells: result.capturedSpells,
+        });
+      },
+    });
+
+    engineRef.current = engine;
+    void engine.start();
+
+    return () => {
+      engine.destroy();
+      if (engineRef.current === engine) {
+        engineRef.current = null;
+      }
+    };
+    // Intentionally tied to run identity (keyed in App.tsx for restarts)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [character.id, shotType, difficulty]);
+
+  // Push live settings changes into the active engine
+  useEffect(() => {
+    engineRef.current?.setAutoFire(settings.autoFire);
+  }, [settings.autoFire]);
+
+  useEffect(() => {
+    engineRef.current?.setPlayerBulletAlpha(settings.playerBulletAlpha);
+  }, [settings.playerBulletAlpha]);
+
+  const handleTogglePause = useCallback(() => {
+    danmakuAudio.unlock();
+    danmakuAudio.playUiClick();
+    engineRef.current?.togglePause();
+  }, []);
+
+  const handleToggleAutoFire = useCallback(() => {
+    danmakuAudio.unlock();
+    danmakuAudio.playUiClick();
+    onUpdateSettings({ autoFire: !settings.autoFire });
+  }, [onUpdateSettings, settings.autoFire]);
+
+  const handleToggleMute = useCallback(() => {
+    danmakuAudio.unlock();
+    const nextMuted = !settings.muted;
+    onUpdateSettings({ muted: nextMuted });
+  }, [onUpdateSettings, settings.muted]);
+
+  const handleAdvanceDialogue = useCallback(() => {
+    danmakuAudio.unlock();
+    engineRef.current?.advanceDialogue();
+  }, []);
+
+  const handleSkipDialogue = useCallback(() => {
+    danmakuAudio.unlock();
+    engineRef.current?.skipDialogue();
+  }, []);
+
+  const handleContinueRun = useCallback(() => {
+    danmakuAudio.unlock();
+    danmakuAudio.playUiClick();
+    engineRef.current?.continueRun();
+  }, []);
+
+  const handleReturnTitleClick = useCallback(() => {
+    danmakuAudio.playUiClick();
+    if (hud.score > 0 && hud.status === 'playing') {
+      onRecordRunRef.current({
+        score: hud.score,
+        cleared: false,
+        capturedSpells: engineRef.current?.getCapturedSpells() ?? [],
+      });
+    }
+    onReturnTitle();
+  }, [hud.score, hud.status, onReturnTitle]);
+
+  const currentStageDef = getStageByIndex(hud.stageIndex);
+  const diffDef = DIFFICULTIES[difficulty];
+  const boss = hud.boss;
+  const bossHpPct =
+    boss && boss.maxHp > 0
+      ? Math.max(0, Math.min(100, (boss.hp / boss.maxHp) * 100))
+      : 0;
+
+  return (
+    <div className="dk-arcade-viewport">
+      <div
+        className="dk-cabinet-stage"
+        style={{ transform: `scale(${scale})` }}
+      >
+        {/* Left/Center: 600×680 Playfield Frame */}
+        <div className="dk-playfield-frame">
+          <div className="dk-playfield-inner">
+            <div ref={canvasHostRef} className="dk-canvas-host" />
+
+            {/* Ornate Corner Filigree */}
+            <div className="dk-corner dk-corner--tl" />
+            <div className="dk-corner dk-corner--tr" />
+            <div className="dk-corner dk-corner--bl" />
+            <div className="dk-corner dk-corner--br" />
+
+            {/* Boss Top HUD Overlay */}
+            {boss && !hud.dialogue && (
+              <div className="dk-boss-overlay">
+                <div className="dk-boss-toprow">
+                  <div className="dk-boss-ident">
+                    <span className="dk-boss-name">{pick(boss.name)}</span>
+                    <span
+                      className="dk-boss-diamonds"
+                      aria-label={`Phases ${boss.remainingPhases}/${boss.phaseTotal}`}
+                    >
+                      {Array.from({ length: boss.phaseTotal }).map((_, i) => (
+                        <span
+                          key={i}
+                          className={`dk-phase-diamond ${
+                            i >= boss.remainingPhases
+                              ? 'dk-phase-diamond--spent'
+                              : ''
+                          }`}
+                        >
+                          {i < boss.remainingPhases ? '◆' : '◇'}
+                        </span>
+                      ))}
+                    </span>
+                  </div>
+
+                  <span
+                    className={`dk-boss-timer dk-tabular ${
+                      boss.timerSec <= 10 ? 'dk-boss-timer--urgent' : ''
+                    }`}
+                  >
+                    {Math.max(0, Math.ceil(boss.timerSec))
+                      .toString()
+                      .padStart(2, '0')}
+                  </span>
+                </div>
+
+                <div className="dk-boss-hp-track">
+                  <div
+                    className={`dk-boss-hp-fill ${
+                      boss.isSpell ? 'dk-boss-hp-fill--spell' : ''
+                    }`}
+                    style={{ width: `${bossHpPct}%` }}
+                  />
+                </div>
+
+                {boss.isSpell && boss.spellName && (
+                  <div className="dk-spell-ribbon">
+                    <span className="dk-spell-ribbon__name">
+                      ✦ {pick(boss.spellName)}
+                    </span>
+                    <span
+                      className={`dk-spell-ribbon__bonus dk-tabular ${
+                        boss.spellFailed ? 'dk-spell-ribbon__bonus--failed' : ''
+                      }`}
+                    >
+                      {boss.spellFailed
+                        ? pick({
+                            'zh-TW': 'BONUS 失敗',
+                            en: 'BONUS FAILED',
+                            ja: 'BONUS 失敗',
+                          })
+                        : `BONUS ${Math.floor(boss.spellBonus).toLocaleString()}`}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Stage Title Banner */}
+            {hud.stageBanner && (
+              <div
+                key={`banner-${hud.stageIndex}`}
+                className="dk-stage-banner"
+              >
+                <div className="dk-stage-banner__eyebrow">
+                  STAGE {hud.stageIndex} / 5
+                </div>
+                <div className="dk-stage-banner__title">
+                  {pick(hud.stageBanner.title)}
+                </div>
+                <div className="dk-stage-banner__sub">
+                  {pick(hud.stageBanner.subtitle)}
+                </div>
+              </div>
+            )}
+
+            {/* Spell Card Capture / Fail Toast */}
+            {hud.spellResultToast && (
+              <div
+                key={`toast-${hud.spellResultToast.seq}`}
+                className={`dk-spell-toast ${
+                  hud.spellResultToast.captured ? '' : 'dk-spell-toast--fail'
+                }`}
+              >
+                <div className="dk-spell-toast__title">
+                  {hud.spellResultToast.captured
+                    ? pick({
+                        'zh-TW': '✦ GET SPELL CARD BONUS! ✦',
+                        en: '✦ SPELL CARD CAPTURED! ✦',
+                        ja: '✦ スペルカード取得！ ✦',
+                      })
+                    : pick({
+                        'zh-TW': 'SPELL CARD FAILED...',
+                        en: 'SPELL CARD FAILED...',
+                        ja: 'スペルカード取得失敗…',
+                      })}
+                </div>
+                {hud.spellResultToast.captured && (
+                  <div className="dk-spell-toast__bonus dk-tabular">
+                    +{hud.spellResultToast.bonus.toLocaleString()} PTS
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Non-Blocking Diagonal Anime Spell Cut-In */}
+            <SpellCutIn cutIn={hud.cutIn} />
+
+            {/* Touhou Twin-Portrait Dialogue Overlay */}
+            {hud.dialogue && (
+              <DialogueOverlay
+                line={hud.dialogue}
+                character={character}
+                bossId={currentStageDef.bossId}
+                bossName={currentStageDef.bossName}
+                bossTitle={currentStageDef.bossTitle}
+                bossColor={currentStageDef.bossColor}
+                bossAccent={currentStageDef.bossAccent}
+                bossPortraitUrl={`./sprites/bosses/${currentStageDef.bossSpriteKey}_portrait.webp`}
+                princessPortraitUrl={PRINCESS_DEEPSEEK.portraitUrl}
+                onNext={handleAdvanceDialogue}
+                onSkip={handleSkipDialogue}
+              />
+            )}
+          </div>
+        </div>
+
+        {/* Right: Ornate Arcade Side Panel */}
+        <ArcadeHud
+          hud={hud}
+          character={character}
+          shotType={shotType}
+          autoFire={settings.autoFire}
+          muted={settings.muted}
+          showPerf={showPerf}
+          onTogglePause={handleTogglePause}
+          onToggleAutoFire={handleToggleAutoFire}
+          onToggleMute={handleToggleMute}
+        />
+      </div>
+
+      {/* Pause Modal */}
+      {hud.paused && hud.status === 'playing' && (
+        <div
+          className="dk-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pause Menu"
+        >
+          <div className="dk-ornate-card dk-modal-card">
+            <div className="dk-modal-head">
+              <h2 className="dk-modal-title">
+                {pick({
+                  'zh-TW': '⏸ 暫停選單',
+                  en: '⏸ PAUSED',
+                  ja: '⏸ ポーズメニュー',
+                })}
+              </h2>
+              <button
+                type="button"
+                className="dk-modal-close"
+                onClick={handleTogglePause}
+                aria-label="Resume"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="dk-slider-row">
+              <div className="dk-slider-head">
+                <span>
+                  {pick({
+                    'zh-TW': '音效音量 (SFX)',
+                    en: 'SFX Volume',
+                    ja: '効果音ボリューム (SFX)',
+                  })}
+                </span>
+                <strong>{Math.round(settings.volume * 100)}%</strong>
+              </div>
+              <input
+                type="range"
+                className="dk-range"
+                min={0}
+                max={100}
+                value={Math.round(settings.volume * 100)}
+                onChange={(e) =>
+                  onUpdateSettings({ volume: Number(e.target.value) / 100 })
+                }
+              />
+            </div>
+
+            <div className="dk-slider-row">
+              <div className="dk-slider-head">
+                <span>
+                  {pick({
+                    'zh-TW': '音樂音量 (BGM)',
+                    en: 'BGM Volume',
+                    ja: 'BGM ボリューム',
+                  })}
+                </span>
+                <strong>{Math.round(settings.bgmVolume * 100)}%</strong>
+              </div>
+              <input
+                type="range"
+                className="dk-range"
+                min={0}
+                max={100}
+                value={Math.round(settings.bgmVolume * 100)}
+                onChange={(e) =>
+                  onUpdateSettings({ bgmVolume: Number(e.target.value) / 100 })
+                }
+              />
+            </div>
+
+            <div className="dk-slider-row">
+              <div className="dk-slider-head">
+                <span>
+                  {pick({
+                    'zh-TW': '自機子彈透明度',
+                    en: 'Player Bullet Opacity',
+                    ja: '自機ショット不透明度',
+                  })}
+                </span>
+                <strong>
+                  {Math.round(settings.playerBulletAlpha * 100)}%
+                </strong>
+              </div>
+              <input
+                type="range"
+                className="dk-range"
+                min={15}
+                max={100}
+                value={Math.round(settings.playerBulletAlpha * 100)}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    playerBulletAlpha: Number(e.target.value) / 100,
+                  })
+                }
+              />
+            </div>
+
+            <div className="dk-modal-actions dk-modal-actions--row">
+              <button
+                type="button"
+                className={`dk-btn ${settings.autoFire ? 'dk-btn--active' : ''}`}
+                onClick={handleToggleAutoFire}
+              >
+                {settings.autoFire
+                  ? pick({
+                      'zh-TW': '✦ 自動射擊 ON',
+                      en: '✦ Auto-Fire ON',
+                      ja: '✦ 自動射撃 ON',
+                    })
+                  : pick({
+                      'zh-TW': '○ 自動射擊 OFF',
+                      en: '○ Auto-Fire OFF',
+                      ja: '○ 自動射撃 OFF',
+                    })}
+              </button>
+              <button
+                type="button"
+                className={`dk-btn ${settings.muted ? 'dk-btn--danger' : ''}`}
+                onClick={handleToggleMute}
+              >
+                {settings.muted
+                  ? pick({
+                      'zh-TW': '🔇 全靜音',
+                      en: '🔇 Muted',
+                      ja: '🔇 ミュート中',
+                    })
+                  : pick({
+                      'zh-TW': '🔊 聲音開啟',
+                      en: '🔊 Sound ON',
+                      ja: '🔊 サウンド ON',
+                    })}
+              </button>
+            </div>
+
+            <div className="dk-modal-actions">
+              <button
+                type="button"
+                className="dk-btn dk-btn--primary"
+                onClick={handleTogglePause}
+              >
+                {pick({
+                  'zh-TW': '▶ 繼續作戰',
+                  en: '▶ Resume Sortie',
+                  ja: '▶ ゲームを再開',
+                })}
+              </button>
+              <div className="dk-modal-actions dk-modal-actions--row">
+                <button
+                  type="button"
+                  className="dk-btn"
+                  onClick={() => {
+                    danmakuAudio.playUiClick();
+                    onRestart();
+                  }}
+                >
+                  {pick({
+                    'zh-TW': '↺ 重新開始',
+                    en: '↺ Restart',
+                    ja: '↺ リスタート',
+                  })}
+                </button>
+                <button
+                  type="button"
+                  className="dk-btn dk-btn--danger"
+                  onClick={handleReturnTitleClick}
+                >
+                  {pick({
+                    'zh-TW': '⌂ 返回標題',
+                    en: '⌂ Title Menu',
+                    ja: '⌂ タイトルへ',
+                  })}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Game Over Modal */}
+      {hud.status === 'gameover' && (
+        <div
+          className="dk-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Game Over"
+        >
+          <div className="dk-ornate-card dk-modal-card">
+            <div className="dk-modal-head">
+              <h2 className="dk-modal-title" style={{ color: '#fda4af' }}>
+                {pick({
+                  'zh-TW': '✦ 墜機 · GAME OVER',
+                  en: '✦ GAME OVER',
+                  ja: '✦ ゲームオーバー',
+                })}
+              </h2>
+              <span className={`dk-diff-pill dk-diff-pill--${difficulty}`}>
+                {pick(diffDef.name)}
+              </span>
+            </div>
+
+            <p
+              style={{
+                margin: 0,
+                fontSize: '0.88rem',
+                lineHeight: 1.5,
+                color: 'var(--dk-parchment-muted)',
+              }}
+            >
+              {pick({
+                'zh-TW':
+                  'DeepSeek 公主仍在聖殿之巔等待救援！要立即原地續關繼續戰鬥，還是重整旗鼓再戰？',
+                en: 'Princess DeepSeek still awaits rescue atop the Sanctuary! Continue right here or restart from Stage 1?',
+                ja: 'DeepSeek姫はまだ聖殿の頂で助けを待っています！このままコンティニューしますか？',
+              })}
+            </p>
+
+            <div className="dk-victory-stats">
+              <div className="dk-victory-stat">
+                <div className="dk-victory-stat__label">
+                  {pick({
+                    'zh-TW': '本次分數',
+                    en: 'FINAL SCORE',
+                    ja: 'スコア',
+                  })}
+                </div>
+                <div className="dk-victory-stat__val dk-tabular">
+                  {formatArcadeScore(hud.score)}
+                </div>
+              </div>
+              <div className="dk-victory-stat">
+                <div className="dk-victory-stat__label">
+                  {pick({
+                    'zh-TW': '抵達關卡',
+                    en: 'STAGE REACHED',
+                    ja: '到達ステージ',
+                  })}
+                </div>
+                <div className="dk-victory-stat__val">
+                  STAGE {hud.stageIndex} / 5
+                </div>
+              </div>
+            </div>
+
+            <div className="dk-modal-actions">
+              <button
+                type="button"
+                className="dk-btn dk-btn--primary"
+                onClick={handleContinueRun}
+              >
+                {pick({
+                  'zh-TW': '✦ 原地續關繼續戰鬥 (Continue)',
+                  en: '✦ Continue From Here',
+                  ja: '✦ コンティニューして続行',
+                })}
+              </button>
+              <div className="dk-modal-actions dk-modal-actions--row">
+                <button
+                  type="button"
+                  className="dk-btn"
+                  onClick={() => {
+                    danmakuAudio.playUiClick();
+                    onRestart();
+                  }}
+                >
+                  {pick({
+                    'zh-TW': '↺ 從第一關重試',
+                    en: '↺ Retry Stage 1',
+                    ja: '↺ 最初からやり直す',
+                  })}
+                </button>
+                <button
+                  type="button"
+                  className="dk-btn"
+                  onClick={handleReturnTitleClick}
+                >
+                  {pick({
+                    'zh-TW': '⌂ 返回標題',
+                    en: '⌂ Title Menu',
+                    ja: '⌂ タイトルへ',
+                  })}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Princess DeepSeek Rescued Victory Modal */}
+      {hud.status === 'victory' && (
+        <div
+          className="dk-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Princess DeepSeek Rescued"
+        >
+          <div className="dk-ornate-card dk-modal-card dk-modal-card--wide">
+            <div className="dk-victory-hero">
+              <span className={`dk-diff-pill dk-diff-pill--${difficulty}`}>
+                ♛ {pick(diffDef.name)} ·{' '}
+                {pick({
+                  'zh-TW': '全關卡制霸',
+                  en: 'ALL CLEAR',
+                  ja: 'ALL CLEAR',
+                })}
+              </span>
+
+              <div className="dk-victory-portrait">
+                <img
+                  src={PRINCESS_DEEPSEEK.portraitUrl}
+                  alt={pick(PRINCESS_DEEPSEEK.name)}
+                  draggable={false}
+                />
+              </div>
+
+              <h2 className="dk-modal-title" style={{ fontSize: '1.68rem' }}>
+                {pick({
+                  'zh-TW': '✦ DeepSeek 公主救援成功！✦',
+                  en: '✦ PRINCESS DEEPSEEK RESCUED! ✦',
+                  ja: '✦ DeepSeek姫 救出成功！ ✦',
+                })}
+              </h2>
+
+              <p
+                style={{
+                  margin: 0,
+                  fontSize: '0.9rem',
+                  lineHeight: 1.55,
+                  color: 'var(--dk-parchment-muted)',
+                  maxWidth: '46ch',
+                }}
+              >
+                {pick({
+                  'zh-TW': `「謝謝妳，${pick(character.name)}！多虧妳衝破五大巨頭 CEO 的重重彈幕，星界開源之光終於再次照亮萬神殿！」`,
+                  en: `"Thank you, ${pick(character.name)}! Thanks to your dazzling flight through all five CEOs' Spell Cards, the azure light of open weights shines across the Pantheon once more!"`,
+                  ja: `「ありがとう、${pick(character.name)}！5人のCEOたちの弾幕を突破してくれたおかげで、星界にオープンソースの蒼い光が戻ったわ！」`,
+                })}
+              </p>
+            </div>
+
+            <div className="dk-victory-stats">
+              <div className="dk-victory-stat">
+                <div className="dk-victory-stat__label">
+                  {pick({
+                    'zh-TW': '最終總分',
+                    en: 'FINAL SCORE',
+                    ja: '最終スコア',
+                  })}
+                </div>
+                <div className="dk-victory-stat__val dk-tabular">
+                  {formatArcadeScore(hud.score)}
+                </div>
+              </div>
+              <div className="dk-victory-stat">
+                <div className="dk-victory-stat__label">
+                  {pick({
+                    'zh-TW': '擦彈總數 / 收符數',
+                    en: 'GRAZE / SPELLS',
+                    ja: 'グレイズ / 取得スペル',
+                  })}
+                </div>
+                <div className="dk-victory-stat__val dk-tabular">
+                  {hud.graze} / {capturedCount}
+                </div>
+              </div>
+            </div>
+
+            <div className="dk-modal-actions dk-modal-actions--row">
+              <button
+                type="button"
+                className="dk-btn dk-btn--primary"
+                onClick={() => {
+                  danmakuAudio.playUiClick();
+                  onRestart();
+                }}
+              >
+                {pick({
+                  'zh-TW': '✦ 再次出擊',
+                  en: '✦ Play Again',
+                  ja: '✦ もう一度出撃',
+                })}
+              </button>
+              <button
+                type="button"
+                className="dk-btn"
+                onClick={handleReturnTitleClick}
+              >
+                {pick({
+                  'zh-TW': '⌂ 返回標題',
+                  en: '⌂ Title Menu',
+                  ja: '⌂ タイトルへ',
+                })}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
