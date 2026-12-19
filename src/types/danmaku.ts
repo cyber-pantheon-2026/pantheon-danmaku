@@ -175,7 +175,7 @@ export interface DanmakuHudSnapshot {
   hiScore: number;
   lives: number;
   bombs: number;
-  power: number; // 100..400 (displayed as 1.00..4.00)
+  power: number; // 0..400 (displayed as 0.00..4.00, Lv.1..MAX)
   graze: number;
   pointValue: number;
   fps: number;
@@ -187,6 +187,8 @@ export interface DanmakuHudSnapshot {
   cutIn: CutInEvent | null;
   stageBanner: { title: LocalizedText; subtitle: LocalizedText } | null;
   spellResultToast: { seq: number; captured: boolean; bonus: number } | null;
+  powerUpToast?: { seq: number; level: number; isMax: boolean } | null;
+  bombRewardToast?: { seq: number; bombs: number } | null;
   bgmTitle: LocalizedText | null;
   paused: boolean;
   status: 'playing' | 'stage_clear' | 'victory' | 'gameover';

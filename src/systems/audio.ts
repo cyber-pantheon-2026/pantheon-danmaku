@@ -1211,6 +1211,50 @@ export class DanmakuAudioSystem {
     osc.stop(t + 0.09);
   }
 
+  public playPowerUp(isMax = false): void {
+    const ctx = this.canPlaySfx();
+    if (!ctx || !this.sfxGain) return;
+    const t = ctx.currentTime;
+    const notes = isMax
+      ? [587.33, 739.99, 880, 1174.66, 1479.98]
+      : [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((hz, idx) => {
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = 'triangle';
+      const st = t + idx * 0.048;
+      osc.frequency.setValueAtTime(hz, st);
+      env.gain.setValueAtTime(0.001, st);
+      env.gain.linearRampToValueAtTime(0.24, st + 0.015);
+      env.gain.exponentialRampToValueAtTime(0.0001, st + 0.22);
+      osc.connect(env);
+      env.connect(this.sfxGain!);
+      osc.start(st);
+      osc.stop(st + 0.24);
+    });
+  }
+
+  public playBombReward(): void {
+    const ctx = this.canPlaySfx();
+    if (!ctx || !this.sfxGain) return;
+    const t = ctx.currentTime;
+    const notes = [659.25, 880, 1108.73, 1318.51, 1760];
+    notes.forEach((hz, idx) => {
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = 'sine';
+      const st = t + idx * 0.055;
+      osc.frequency.setValueAtTime(hz, st);
+      env.gain.setValueAtTime(0.001, st);
+      env.gain.linearRampToValueAtTime(0.22, st + 0.018);
+      env.gain.exponentialRampToValueAtTime(0.0001, st + 0.30);
+      osc.connect(env);
+      env.connect(this.sfxGain!);
+      osc.start(st);
+      osc.stop(st + 0.32);
+    });
+  }
+
   public playExtend(): void {
     const ctx = this.canPlaySfx();
     if (!ctx || !this.sfxGain) return;

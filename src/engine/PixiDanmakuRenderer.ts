@@ -1499,11 +1499,12 @@ export class PixiDanmakuRenderer {
   }
 
   /**
-   * Pre-bakes pickup icons (5 kinds) and colored sparks (9 colors) on a single shared canvas atlas.
+   * Pre-bakes pickup icons (6 kinds: Small P, Point, Faith, Life, Bomb, Big P) and colored sparks (9 colors) on a single shared canvas atlas.
    */
   private buildPickupAndSparkAtlas(): void {
     const cell = 36;
-    const totalCols = 5 + BULLET_COLORS.length;
+    const pickupCount = 6;
+    const totalCols = pickupCount + BULLET_COLORS.length;
     const canvas = document.createElement('canvas');
     canvas.width = totalCols * cell;
     canvas.height = cell;
@@ -1515,14 +1516,14 @@ export class PixiDanmakuRenderer {
       fill: string,
       border: string,
       label: string,
-      shape: 'square' | 'diamond' | 'butterfly' | 'heart' | 'star',
+      shape: 'square' | 'big_square' | 'diamond' | 'butterfly' | 'heart' | 'star',
     ) => {
       const cx = col * cell + cell * 0.5;
       const cy = cell * 0.5;
       ctx.save();
       ctx.translate(cx, cy);
       ctx.shadowColor = border;
-      ctx.shadowBlur = 6;
+      ctx.shadowBlur = shape === 'big_square' ? 9 : 6;
 
       if (shape === 'square') {
         ctx.fillStyle = fill;
@@ -1531,6 +1532,19 @@ export class PixiDanmakuRenderer {
         ctx.beginPath();
         ctx.roundRect(-10, -10, 20, 20, 4);
         ctx.fill();
+        ctx.stroke();
+      } else if (shape === 'big_square') {
+        ctx.fillStyle = fill;
+        ctx.strokeStyle = border;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.roundRect(-13.5, -13.5, 27, 27, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(-10.5, -10.5, 21, 21, 3.5);
         ctx.stroke();
       } else if (shape === 'diamond') {
         ctx.fillStyle = fill;
@@ -1591,9 +1605,10 @@ export class PixiDanmakuRenderer {
     drawBox(PickupKind.Faith, '#f59e0b', '#fef08a', '', 'butterfly');
     drawBox(PickupKind.LifeFrag, '#ec4899', '#fbcfe8', '♥', 'heart');
     drawBox(PickupKind.BombFrag, '#10b981', '#a7f3d0', 'B', 'star');
+    drawBox(PickupKind.BigPower, '#b91c1c', '#fde047', 'P', 'big_square');
 
     for (let i = 0; i < BULLET_COLORS.length; i++) {
-      const col = 5 + i;
+      const col = pickupCount + i;
       const cx = col * cell + cell * 0.5;
       const cy = cell * 0.5;
       const hex = BULLET_COLOR_HEX[i];
@@ -1616,7 +1631,7 @@ export class PixiDanmakuRenderer {
     });
 
     this.pickupFrames = [];
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < pickupCount; i++) {
       this.pickupFrames.push(
         new Texture({
           source: this.pickupAtlasSource,
@@ -1630,7 +1645,7 @@ export class PixiDanmakuRenderer {
       this.sparkFrames.push(
         new Texture({
           source: this.pickupAtlasSource,
-          frame: new Rectangle((5 + i) * cell, 0, cell, cell),
+          frame: new Rectangle((pickupCount + i) * cell, 0, cell, cell),
         }),
       );
     }

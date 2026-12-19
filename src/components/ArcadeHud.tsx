@@ -156,6 +156,13 @@ export const ArcadeHud = memo(function ArcadeHud({
               {pick({ 'zh-TW': '靈力 POWER', en: 'POWER', ja: '霊力 POWER' })}
             </span>
             <span className="dk-power-num dk-tabular">
+              <span
+                className={`dk-power-lv ${hud.power >= 400 ? 'dk-power-lv--max' : ''}`}
+              >
+                {hud.power >= 400
+                  ? 'MAX'
+                  : `Lv.${Math.min(4, Math.floor(hud.power / 100) + 1)}`}
+              </span>{' '}
               {formatPower(hud.power)} / 4.00
             </span>
           </div>

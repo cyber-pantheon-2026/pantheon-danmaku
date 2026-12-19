@@ -286,6 +286,7 @@ export const enum PickupKind {
   Faith = 2,
   LifeFrag = 3,
   BombFrag = 4,
+  BigPower = 5,
 }
 
 /**

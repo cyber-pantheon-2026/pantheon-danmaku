@@ -207,6 +207,9 @@ export interface DanmakuDebugApi {
   setInvincible: (enabled: boolean) => void;
   getPhaseCount: () => number;
   getBossShowcaseStats: () => BossShowcaseStats;
+  setPower: (val: number) => number;
+  spawnPowerPickup: (big?: boolean) => void;
+  triggerMissForTest: () => void;
 }
 
 declare global {
@@ -339,6 +342,12 @@ export class DanmakuEngine {
   private spellToastSeq = 0;
   private spellResultToast: DanmakuHudSnapshot['spellResultToast'] = null;
   private spellToastTimer = 0;
+  private powerToastSeq = 0;
+  private powerUpToast: NonNullable<DanmakuHudSnapshot['powerUpToast']> | null = null;
+  private powerToastTimer = 0;
+  private bombToastSeq = 0;
+  private bombRewardToast: NonNullable<DanmakuHudSnapshot['bombRewardToast']> | null = null;
+  private bombToastTimer = 0;
 
   // Player state
   private playerX = PLAYFIELD_WIDTH * 0.5;
@@ -348,7 +357,7 @@ export class DanmakuEngine {
   private bombs = 3;
   private lifeFrags = 0;
   private bombFrags = 0;
-  private power = 150; // 1.50 start for punchy arcade feel (100..400)
+  private power = 0; // Touhou classic: start at 0.00 (Lv.1 base shot), build to 4.00 MAX (400)
   private score = 0;
   private hiScore = 0;
   private graze = 0;
@@ -420,7 +429,7 @@ export class DanmakuEngine {
 
     if (this.mode === 'practice') {
       this.lives = 99;
-      this.power = Math.min(400, 150 + (this.startStage - 1) * 50);
+      this.power = Math.min(400, (this.startStage - 1) * 100);
     }
 
     this.hiScore = Math.max(0, Math.floor(options.hiScore ?? 0));
@@ -532,7 +541,7 @@ export class DanmakuEngine {
     this.runEndReported = false;
     this.lives = this.mode === 'practice' ? 99 : 3;
     this.bombs = 3;
-    this.power = Math.max(200, this.power);
+    this.power = 0;
     this.score = 0;
     this.playerAlive = true;
     this.playerX = PLAYFIELD_WIDTH * 0.5;
@@ -823,14 +832,15 @@ export class DanmakuEngine {
       this.spellToastTimer = 2.4;
     }
 
-    // Celebratory shower of auto-collecting Power / Point / Faith pickups on phase break
+    // Celebratory shower of auto-collecting Power (incl. Big [P]) / Point / Faith pickups on phase break
+    this.pickups.spawn(bx, by - 12, PickupKind.BigPower, 0, -135, true);
     for (let i = 0; i < 16; i++) {
       const ang = (i / 16) * Math.PI * 2;
       const ringR = 24 + (i % 2) * 16;
       const kind =
-        i % 4 === 0
+        i % 3 === 0
           ? PickupKind.Power
-          : i % 4 === 3
+          : i % 3 === 2
             ? PickupKind.Faith
             : PickupKind.Point;
       this.pickups.spawn(
@@ -862,9 +872,20 @@ export class DanmakuEngine {
     this.spawnBurstSparks(bx, by, 40, 'cyan');
     this.addScore(Math.round(250_000 * this.stage.index * DIFFICULTIES[this.difficulty].scoreMul));
 
-    // Drop celebratory Life & Bomb fragments on Boss defeat
+    // Reward +1 Spell Bomb for every Boss defeated (cap 8 so reward always feels great!)
+    this.bombs = Math.min(8, this.bombs + 1);
+    danmakuAudio.playBombReward();
+    this.bombToastSeq += 1;
+    this.bombRewardToast = {
+      seq: this.bombToastSeq,
+      bombs: this.bombs,
+    };
+    this.bombToastTimer = 2.6;
+    this.spawnBurstSparks(this.playerX, this.playerY, 18, 'cyan');
+
+    // Drop celebratory Life fragment, Big [P], & Faith shower on Boss defeat
     this.pickups.spawn(bx - 24, by, PickupKind.LifeFrag, -45, -135, true);
-    this.pickups.spawn(bx + 24, by, PickupKind.BombFrag, 45, -135, true);
+    this.pickups.spawn(bx + 24, by, PickupKind.BigPower, 45, -135, true);
     for (let i = 0; i < 14; i++) {
       const a = (i / 14) * Math.PI * 2;
       this.pickups.spawn(
@@ -1066,6 +1087,14 @@ export class DanmakuEngine {
       this.spellToastTimer = Math.max(0, this.spellToastTimer - dt);
       if (this.spellToastTimer === 0) this.spellResultToast = null;
     }
+    if (this.powerToastTimer > 0) {
+      this.powerToastTimer = Math.max(0, this.powerToastTimer - dt);
+      if (this.powerToastTimer === 0) this.powerUpToast = null;
+    }
+    if (this.bombToastTimer > 0) {
+      this.bombToastTimer = Math.max(0, this.bombToastTimer - dt);
+      if (this.bombToastTimer === 0) this.bombRewardToast = null;
+    }
 
     // Subtle comfort micro-shake (<= 2px, zero rotation)
     if (this.shakeTimer > 0) {
@@ -1183,7 +1212,9 @@ export class DanmakuEngine {
   }
 
   private getOptionPositions(): Array<{ x: number; y: number }> {
-    const count = Math.max(1, Math.min(4, Math.floor(this.power / 100)));
+    // True Touhou stepped options: 0 at 0.00 (Lv.1), 1 at 1.00 (Lv.2), 2 at 2.00 (Lv.3), 3 at 3.00 (Lv.4), 4 at 4.00 (MAX)
+    const count = Math.max(0, Math.min(4, Math.floor(this.power / 100)));
+    if (count === 0) return [];
     const focused = this.isFocused();
     const out: Array<{ x: number; y: number }> = [];
     const spreadX = focused ? 18 : 38;
@@ -1232,23 +1263,51 @@ export class DanmakuEngine {
     const px = this.playerX;
     const py = this.playerY;
     const focused = this.isFocused();
-    const powerTier = Math.max(1, Math.min(4, Math.floor(this.power / 100)));
+    // powerTier: 0 (0.00 Lv.1), 1 (1.00 Lv.2), 2 (2.00 Lv.3), 3 (3.00 Lv.4), 4 (4.00 MAX)
+    const powerTier = Math.max(0, Math.min(4, Math.floor(this.power / 100)));
     const options = this.getOptionPositions();
     const charId = this.character.id;
 
-    // Main central paired shots (all girls)
+    // Main central shots — clear stepped progression from Lv.1 (0.00) -> Lv.5 MAX (4.00)
     const mainColor =
       charId === 'gemini' ? 'purple' : charId === 'chatgpt' ? 'cyan' : 'gold';
-    this.playerBullets.spawn(px - 8, py - 14, 0, -860, 7, 14, PlayerBulletKind.Normal, mainColor, 1);
-    this.playerBullets.spawn(px + 8, py - 14, 0, -860, 7, 14, PlayerBulletKind.Normal, mainColor, 1);
 
-    if (powerTier >= 3) {
-      const sideVx = focused ? 38 : 115;
-      this.playerBullets.spawn(px - 14, py - 10, -sideVx, -840, 6.5, 11, PlayerBulletKind.Normal, mainColor, 1);
-      this.playerBullets.spawn(px + 14, py - 10, sideVx, -840, 6.5, 11, PlayerBulletKind.Normal, mainColor, 1);
+    if (powerTier === 0) {
+      // Lv.1 (0.00..0.99): crisp narrow starter shot (no options yet)
+      this.playerBullets.spawn(px, py - 15, 0, -840, 7, 13, PlayerBulletKind.Normal, mainColor, 1);
+      if (this.shotType === 'A') {
+        const sVx = focused ? 24 : 68;
+        this.playerBullets.spawn(px - 8, py - 11, -sVx, -790, 5.5, 6.5, PlayerBulletKind.Normal, mainColor, 1);
+        this.playerBullets.spawn(px + 8, py - 11, sVx, -790, 5.5, 6.5, PlayerBulletKind.Normal, mainColor, 1);
+      } else {
+        // Type B starter: focused needle pair
+        this.playerBullets.spawn(px - 6, py - 14, 0, -940, 6, 8, PlayerBulletKind.LaserNeedle, mainColor, 1);
+        this.playerBullets.spawn(px + 6, py - 14, 0, -940, 6, 8, PlayerBulletKind.LaserNeedle, mainColor, 1);
+      }
+    } else {
+      // Lv.2+ (1.00+): strong central paired shots scaling damage with tier
+      const mainDmg = 13 + powerTier * 1.4;
+      this.playerBullets.spawn(px - 8, py - 14, 0, -870, 7, mainDmg, PlayerBulletKind.Normal, mainColor, 1);
+      this.playerBullets.spawn(px + 8, py - 14, 0, -870, 7, mainDmg, PlayerBulletKind.Normal, mainColor, 1);
+
+      // Lv.3+ (2.00+): unlock flanking wing shots
+      if (powerTier >= 2) {
+        const sideVx = focused ? 34 : 112;
+        const sideDmg = 9.5 + powerTier * 1.0;
+        this.playerBullets.spawn(px - 14, py - 10, -sideVx, -845, 6.5, sideDmg, PlayerBulletKind.Normal, mainColor, 1);
+        this.playerBullets.spawn(px + 14, py - 10, sideVx, -845, 6.5, sideDmg, PlayerBulletKind.Normal, mainColor, 1);
+      }
+
+      // Lv.5 MAX (4.00): unlock outer wide/concentrated flourish stream!
+      if (powerTier >= 4) {
+        const outerVx = focused ? 18 : 195;
+        this.playerBullets.spawn(px - 20, py - 6, -outerVx, -890, 7, 13.5, PlayerBulletKind.CrescentLance, mainColor, 1);
+        this.playerBullets.spawn(px + 20, py - 6, outerVx, -890, 7, 13.5, PlayerBulletKind.CrescentLance, mainColor, 1);
+      }
     }
 
-    // Character × ShotType Option Fire
+    // Character × ShotType Option Fire (scales cleanly with 1 -> 2 -> 3 -> 4 Options!)
+    const optDmgScale = 0.85 + powerTier * 0.08;
     if (charId === 'gemini' && this.shotType === 'A') {
       // Homing Twin-Star
       for (let i = 0; i < options.length; i++) {
@@ -1258,9 +1317,9 @@ export class DanmakuEngine {
           opt.x,
           opt.y - 6,
           fanVx,
-          -620,
+          -640,
           8,
-          13,
+          12.5 * optDmgScale,
           PlayerBulletKind.Homing,
           'pink',
           1,
@@ -1277,10 +1336,10 @@ export class DanmakuEngine {
           vx,
           -1020,
           7,
-          17,
+          16.5 * optDmgScale,
           PlayerBulletKind.LaserNeedle,
           focused ? 'gold' : 'cyan',
-          2,
+          powerTier >= 4 ? 3 : 2,
         );
       }
     } else if (charId === 'chatgpt' && this.shotType === 'A') {
@@ -1295,7 +1354,7 @@ export class DanmakuEngine {
           vx,
           -840,
           8.5,
-          14.5,
+          14 * optDmgScale,
           PlayerBulletKind.CrescentLance,
           'white',
           1,
@@ -1311,10 +1370,10 @@ export class DanmakuEngine {
           0,
           -1060,
           8,
-          19,
+          18.5 * optDmgScale,
           PlayerBulletKind.LaserNeedle,
           'white',
-          2,
+          powerTier >= 4 ? 3 : 2,
         );
       }
     } else if (charId === 'claude' && this.shotType === 'A') {
@@ -1329,7 +1388,7 @@ export class DanmakuEngine {
           vx,
           -880,
           8,
-          15.5,
+          15 * optDmgScale,
           PlayerBulletKind.Normal,
           'orange',
           1,
@@ -1346,10 +1405,10 @@ export class DanmakuEngine {
           focused ? 0 : t * 75,
           -960,
           8.5,
-          18.5,
+          18 * optDmgScale,
           PlayerBulletKind.CrescentLance,
           'gold',
-          2,
+          powerTier >= 4 ? 3 : 2,
         );
       }
     }
@@ -1813,22 +1872,32 @@ export class DanmakuEngine {
       }
     }
 
-    // Drop Power / Point pickups
-    const dropCount =
-      m.kind === 'midboss'
-        ? 8
-        : m.kind === 'turret' || m.kind === 'spiraler' || m.kind === 'bloomer'
-          ? 3
-          : 2;
+    // Drop Touhou classic red [P] Power (small & big) + Point pickups
+    const isHeavy =
+      m.kind === 'turret' ||
+      m.kind === 'spiraler' ||
+      m.kind === 'bloomer' ||
+      m.kind === 'firewall';
+    const dropCount = m.kind === 'midboss' ? 8 : isHeavy ? 4 : 2;
     for (let i = 0; i < dropCount; i++) {
-      const kind =
-        this.power < 400 && i % 2 === 0 ? PickupKind.Power : PickupKind.Point;
+      let kind: PickupKind;
+      if (this.power < 400) {
+        if (m.kind === 'midboss' && i < 2) {
+          kind = PickupKind.BigPower;
+        } else if (isHeavy && i === 0) {
+          kind = PickupKind.BigPower;
+        } else {
+          kind = i % 2 === 0 || i === 1 ? PickupKind.Power : PickupKind.Point;
+        }
+      } else {
+        kind = PickupKind.Point;
+      }
       this.pickups.spawn(
-        m.x + (this.rng() - 0.5) * 26,
+        m.x + (this.rng() - 0.5) * 28,
         m.y + (this.rng() - 0.5) * 18,
         kind,
-        (this.rng() - 0.5) * 70,
-        -115 - this.rng() * 45,
+        (this.rng() - 0.5) * 75,
+        -118 - this.rng() * 48,
         false,
       );
     }
@@ -2332,7 +2401,28 @@ export class DanmakuEngine {
     // Clear bullets within safety radius so respawn is fair
     this.cancelBulletsToFaith(this.playerX, this.playerY, 260, false);
 
-    // Practice Mode: Infinite Lives! Never trigger gameover; refill bombs & respawn cleanly.
+    // Strictly reset Power to 0.00 (Lv.1 base firepower) on Miss & scatter starter [P] pickups high outward!
+    const prevPower = this.power;
+    this.power = 0;
+    const scatterCount = prevPower >= 100 ? 6 : prevPower > 0 ? 4 : 0;
+    if (scatterCount > 0) {
+      for (let i = 0; i < scatterCount; i++) {
+        const ang = -Math.PI * 0.84 + (i / Math.max(1, scatterCount - 1)) * Math.PI * 0.68;
+        const kind = prevPower >= 200 && i === Math.floor(scatterCount * 0.5)
+          ? PickupKind.BigPower
+          : PickupKind.Power;
+        this.pickups.spawn(
+          this.playerX + Math.cos(ang) * 28,
+          this.playerY - 38,
+          kind,
+          Math.cos(ang) * 185,
+          -240 + Math.sin(ang) * 90,
+          false,
+        );
+      }
+    }
+
+    // Practice Mode: Infinite Lives! Never trigger gameover; refill bombs & respawn cleanly (Power still resets to 0.00!).
     if (this.mode === 'practice') {
       this.lives = 99;
       this.bombs = Math.max(3, this.bombs);
@@ -2354,21 +2444,6 @@ export class DanmakuEngine {
     }
 
     // Respawn with refilled bombs & 3.0s invulnerability
-    const droppedPower = Math.min(50, Math.max(0, this.power - 100));
-    this.power = Math.max(100, this.power - droppedPower);
-    if (droppedPower >= 15) {
-      for (let i = 0; i < 4; i++) {
-        const ang = -Math.PI * 0.8 + (i / 3) * Math.PI * 0.6;
-        this.pickups.spawn(
-          this.playerX,
-          this.playerY - 12,
-          PickupKind.Power,
-          Math.cos(ang) * 90,
-          Math.sin(ang) * 140,
-          false,
-        );
-      }
-    }
     this.bombs = Math.max(3, this.bombs);
     this.invulnSec = 3.0;
     this.playerX = PLAYFIELD_WIDTH * 0.5;
@@ -2394,15 +2469,16 @@ export class DanmakuEngine {
       const dx = this.playerX - pk.x[i];
       const dy = this.playerY - pk.y[i];
       const d2 = dx * dx + dy * dy;
+      const canMagnetOrCollect = pk.magnetized[i] === 1 || pk.age[i] >= 0.35;
 
-      if (this.playerAlive && (pk.magnetized[i] === 1 || d2 <= magnetR2)) {
+      if (this.playerAlive && canMagnetOrCollect && (pk.magnetized[i] === 1 || d2 <= magnetR2)) {
         pk.magnetized[i] = 1;
         const dist = Math.sqrt(d2) || 1;
         const pullSpeed = 480;
         pk.vx[i] = (dx / dist) * pullSpeed;
         pk.vy[i] = (dy / dist) * pullSpeed;
       } else {
-        pk.vx[i] *= Math.max(0, 1 - dt * 3.5);
+        pk.vx[i] *= Math.max(0, 1 - dt * 2.2);
         pk.vy[i] = Math.min(180, pk.vy[i] + 290 * dt);
       }
 
@@ -2410,7 +2486,7 @@ export class DanmakuEngine {
       pk.y[i] += pk.vy[i] * dt;
 
       // Collect check
-      if (this.playerAlive && d2 <= 22 * 22) {
+      if (this.playerAlive && canMagnetOrCollect && d2 <= 22 * 22) {
         const kind = pk.kind[i] as PickupKind;
         this.collectPickup(kind, diffMul);
         pk.removeAt(i);
@@ -2429,13 +2505,30 @@ export class DanmakuEngine {
   private collectPickup(kind: PickupKind, diffMul: number): void {
     danmakuAudio.playPickup();
     switch (kind) {
-      case PickupKind.Power: {
+      case PickupKind.Power:
+      case PickupKind.BigPower: {
+        const gain = kind === PickupKind.BigPower ? 50 : 10;
         if (this.power < 400) {
-          this.power = Math.min(400, this.power + 10);
-          this.addScore(Math.round(1000 * diffMul));
+          const prevTier = Math.floor(this.power / 100);
+          this.power = Math.min(400, this.power + gain);
+          const nextTier = Math.floor(this.power / 100);
+          this.addScore(Math.round((kind === PickupKind.BigPower ? 4000 : 1000) * diffMul));
+          if (nextTier > prevTier) {
+            const isMax = this.power >= 400;
+            danmakuAudio.playPowerUp(isMax);
+            this.powerToastSeq += 1;
+            this.powerUpToast = {
+              seq: this.powerToastSeq,
+              level: nextTier + 1,
+              isMax,
+            };
+            this.powerToastTimer = 1.9;
+            this.spawnBurstSparks(this.playerX, this.playerY, isMax ? 24 : 14, isMax ? 'gold' : 'red');
+            this.emitHudNow();
+          }
         } else {
           // Full power converts to bonus score!
-          this.addScore(Math.round(this.pointValue * 0.5 * diffMul));
+          this.addScore(Math.round(this.pointValue * (kind === PickupKind.BigPower ? 1.2 : 0.5) * diffMul));
         }
         break;
       }
@@ -2720,6 +2813,8 @@ export class DanmakuEngine {
           ? { title: this.stage.title, subtitle: this.stage.subtitle }
           : null,
       spellResultToast: this.spellResultToast,
+      powerUpToast: this.powerUpToast,
+      bombRewardToast: this.bombRewardToast,
       bgmTitle: bgmId ? getBgmTrackTitle(bgmId) : null,
       paused: this.paused,
       status: this.status,
@@ -2937,6 +3032,35 @@ export class DanmakuEngine {
       },
       getPhaseCount: () => this.stage.phases.length,
       getBossShowcaseStats: () => this.getBossShowcaseStats(),
+      setPower: (val: number) => {
+        const prevTier = Math.floor(this.power / 100);
+        this.power = Math.max(0, Math.min(400, Math.floor(val)));
+        const nextTier = Math.floor(this.power / 100);
+        if (nextTier > prevTier) {
+          const isMax = this.power >= 400;
+          danmakuAudio.playPowerUp(isMax);
+          this.powerToastSeq += 1;
+          this.powerUpToast = { seq: this.powerToastSeq, level: nextTier + 1, isMax };
+          this.powerToastTimer = 1.9;
+        }
+        this.emitHudNow();
+        return this.power;
+      },
+      spawnPowerPickup: (big = false) => {
+        this.pickups.spawn(
+          this.playerX,
+          this.playerY - 12,
+          big ? PickupKind.BigPower : PickupKind.Power,
+          0,
+          0,
+          true,
+        );
+      },
+      triggerMissForTest: () => {
+        this.invulnSec = 0;
+        this.deathbombSec = 0;
+        this.executePlayerMiss();
+      },
     };
   }
 }

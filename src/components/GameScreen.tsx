@@ -40,7 +40,7 @@ function createInitialHud(
     hiScore,
     lives: mode === 'practice' ? 99 : 3,
     bombs: 3,
-    power: 150,
+    power: mode === 'practice' ? Math.min(400, (startStage - 1) * 100) : 0,
     graze: 0,
     pointValue: 10000,
     fps: 60,
@@ -384,6 +384,42 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     +{hud.spellResultToast.bonus.toLocaleString()} PTS
                   </div>
                 )}
+              </div>
+            )}
+
+            {/* Power Up Floating Banner */}
+            {hud.powerUpToast && (
+              <div
+                key={`pw-${hud.powerUpToast.seq}`}
+                className={`dk-power-toast ${hud.powerUpToast.isMax ? 'dk-power-toast--max' : ''}`}
+              >
+                {hud.powerUpToast.isMax
+                  ? pick({
+                      'zh-TW': '★ FULL POWER! MAX 火力全開 ★',
+                      en: '★ FULL POWER! MAX ★',
+                      ja: '★ FULL POWER! MAX ★',
+                    })
+                  : pick({
+                      'zh-TW': `▲ POWER UP! Lv.${hud.powerUpToast.level}`,
+                      en: `▲ POWER UP! Lv.${hud.powerUpToast.level}`,
+                      ja: `▲ POWER UP! Lv.${hud.powerUpToast.level}`,
+                    })}
+              </div>
+            )}
+
+            {/* Boss Defeat +1 Bomb Reward Banner */}
+            {hud.bombRewardToast && (
+              <div
+                key={`bomb-${hud.bombRewardToast.seq}`}
+                className="dk-bomb-reward-toast"
+              >
+                ✦{' '}
+                {pick({
+                  'zh-TW': `+1 BOMB · 獲得符卡炸彈！(目前 ${hud.bombRewardToast.bombs} 顆)`,
+                  en: `+1 BOMB! SPELL STOCK UP (${hud.bombRewardToast.bombs})`,
+                  ja: `+1 ボム獲得！(現在 ${hud.bombRewardToast.bombs} 発)`,
+                })}{' '}
+                ✦
               </div>
             )}
 
