@@ -1,1 +1,109 @@
-{"tracks":{}}
+{
+  "note": "Studio-mastered instrumental BGM pack for Rescue Princess DeepSeek! (Touhou-style Danmaku). Maps all 12 DanmakuAudioSystem track IDs (title, stage1_stage..stage5_boss, victory) cleanly with zero procedural fallback.",
+  "pack": "bgm_danmaku",
+  "game": "Rescue Princess DeepSeek!",
+  "generator": "Google Flow Music (Lyria 3.5, Instrumental: ON)",
+  "format": {
+    "codec": "mp3",
+    "bitrate": "128kbps",
+    "sample_rate_hz": 44100,
+    "channels": 2,
+    "loudness_lufs": -16,
+    "loop_ready": true
+  },
+  "total_tracks": 6,
+  "total_size_mb": 9.02,
+  "tracks": {
+    "title": "title_rescue_deepseek.mp3",
+    "victory": "title_rescue_deepseek.mp3",
+    "stage1_stage": "stage1_silicon_clouds.mp3",
+    "stage1_boss": "boss_ceo_showdown.mp3",
+    "stage2_stage": "stage2_neon_shrine.mp3",
+    "stage2_boss": "boss_ceo_showdown.mp3",
+    "stage3_stage": "stage2_neon_shrine.mp3",
+    "stage3_boss": "boss_ceo_showdown.mp3",
+    "stage4_stage": "stage5_crimson_tower.mp3",
+    "stage4_boss": "boss_ceo_showdown.mp3",
+    "stage5_stage": "stage5_crimson_tower.mp3",
+    "stage5_boss": "boss_final_emperor.mp3",
+    "menu": "title_rescue_deepseek.mp3",
+    "lobby": "title_rescue_deepseek.mp3",
+    "stage_1": "stage1_silicon_clouds.mp3",
+    "stage_2": "stage2_neon_shrine.mp3",
+    "stage_3": "stage2_neon_shrine.mp3",
+    "stage_4": "stage5_crimson_tower.mp3",
+    "stage_5": "stage5_crimson_tower.mp3",
+    "boss_mid": "boss_ceo_showdown.mp3",
+    "boss_ceo": "boss_ceo_showdown.mp3",
+    "boss_final": "boss_final_emperor.mp3",
+    "boss_emperor": "boss_final_emperor.mp3"
+  },
+  "metadata": {
+    "title_rescue_deepseek.mp3": {
+      "title": "RPD_00_Title_Rescue_DeepSeek",
+      "bpm": 138,
+      "key": "Eb minor",
+      "duration_sec": 91.53,
+      "size_kb": 1430.7,
+      "style_tag": "Nostalgic game orchestral",
+      "flow_music_url": "https://www.flowmusic.app/song/c83993dd-80cd-4412-8c58-e35550b506e2",
+      "instrumental": true,
+      "loop": true
+    },
+    "stage1_silicon_clouds.mp3": {
+      "title": "RPD_01_Stage1_Silicon_Clouds",
+      "bpm": 158,
+      "key": "D minor",
+      "duration_sec": 90.28,
+      "size_kb": 1411.1,
+      "style_tag": "Energetic arcade rock",
+      "flow_music_url": "https://www.flowmusic.app/song/4f3b0232-ccfd-43da-8f18-31e1e8fc7237",
+      "instrumental": true,
+      "loop": true
+    },
+    "stage2_neon_shrine.mp3": {
+      "title": "RPD_02_Stage2_Neon_Shrine",
+      "bpm": 166,
+      "key": "G minor",
+      "duration_sec": 112.04,
+      "size_kb": 1751.1,
+      "style_tag": "Frantic eurobeat rock",
+      "flow_music_url": "https://www.flowmusic.app/song/1ec3d859-bcfe-415c-bb9f-8f9dfcd29198",
+      "instrumental": true,
+      "loop": true
+    },
+    "boss_ceo_showdown.mp3": {
+      "title": "RPD_03_Boss_CEO_Showdown",
+      "bpm": 174,
+      "key": "F# minor",
+      "duration_sec": 112.04,
+      "size_kb": 1751.1,
+      "style_tag": "Intense symphonic rock",
+      "flow_music_url": "https://www.flowmusic.app/song/33969b11-c856-4fae-9641-7e0df308912c",
+      "instrumental": true,
+      "loop": true
+    },
+    "stage5_crimson_tower.mp3": {
+      "title": "RPD_04_Stage5_Crimson_Tower",
+      "bpm": 168,
+      "key": "C minor",
+      "duration_sec": 92.19,
+      "size_kb": 1440.9,
+      "style_tag": "Dramatic symphonic rock",
+      "flow_music_url": "https://www.flowmusic.app/song/c4ca0561-206c-470f-ac34-2c383c33b0c1",
+      "instrumental": true,
+      "loop": true
+    },
+    "boss_final_emperor.mp3": {
+      "title": "RPD_05_Final_Boss_Emperor",
+      "bpm": 182,
+      "key": "E minor",
+      "duration_sec": 92.55,
+      "size_kb": 1446.6,
+      "style_tag": "Epic symphonic rock",
+      "flow_music_url": "https://www.flowmusic.app/song/bf991127-eeb6-4819-bd2b-776137e95cb6",
+      "instrumental": true,
+      "loop": true
+    }
+  }
+}
