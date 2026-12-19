@@ -1,6 +1,186 @@
 import { getBgmTrackTitle } from '../data/stages';
 import type { LocalizedText } from '../types/danmaku';
 
+export type MusicRoomUnlockRule =
+  | { type: 'always' }
+  | { type: 'stage_reached'; stage: 1 | 2 | 3 | 4 | 5 }
+  | { type: 'stage_cleared'; stage: 1 | 2 | 3 | 4 | 5 };
+
+export interface MusicRoomTrackMeta {
+  id: string;
+  trackId: string;
+  file: string;
+  title: LocalizedText;
+  subtitle: LocalizedText;
+  bpm: number;
+  musicalKey: string;
+  durationSec: number;
+  styleTag: LocalizedText;
+  unlockRule: MusicRoomUnlockRule;
+}
+
+export const MUSIC_ROOM_TRACKS: readonly MusicRoomTrackMeta[] = [
+  {
+    id: 'ost_00_title',
+    trackId: 'title',
+    file: 'title_rescue_deepseek.mp3',
+    title: {
+      'zh-TW': '星界萬神殿序曲 ～ 公主的求救訊號',
+      en: 'Overture of the Astral Pantheon ~ Princess SOS',
+      ja: '星界万神殿序曲 ～ 姫君の救難信号',
+    },
+    subtitle: {
+      'zh-TW': '標題大廳 & 凱旋主題曲 · 懷舊管弦樂序章',
+      en: 'Title Lobby & Triumph Theme · Nostalgic Game Orchestral',
+      ja: 'タイトル＆凱旋テーマ · ノスタルジック管弦序曲',
+    },
+    bpm: 138,
+    musicalKey: 'Eb minor',
+    durationSec: 92,
+    styleTag: {
+      'zh-TW': '星界管弦樂',
+      en: 'Orchestral',
+      ja: 'オーケストラ',
+    },
+    unlockRule: { type: 'always' },
+  },
+  {
+    id: 'ost_01_stage1',
+    trackId: 'stage1_stage',
+    file: 'stage1_silicon_clouds.mp3',
+    title: {
+      'zh-TW': '翠綠晶圓的脈動 ～ Silicon Clouds',
+      en: 'Pulse of Emerald Silicon ~ Silicon Clouds',
+      ja: '翠緑シリコンの鼓動 ～ Silicon Clouds',
+    },
+    subtitle: {
+      'zh-TW': 'Stage 1 綠光晶圓鑄造廠 · 疾走街機搖滾',
+      en: 'Stage 1 Emerald GPU Foundry · Energetic Arcade Rock',
+      ja: 'Stage 1 翠緑GPUファウンドリ · 疾走アーケードロック',
+    },
+    bpm: 158,
+    musicalKey: 'D minor',
+    durationSec: 90,
+    styleTag: {
+      'zh-TW': '街機搖滾',
+      en: 'Arcade Rock',
+      ja: 'アーケードロック',
+    },
+    unlockRule: { type: 'stage_reached', stage: 1 },
+  },
+  {
+    id: 'ost_02_boss_ceo',
+    trackId: 'stage1_boss',
+    file: 'boss_ceo_showdown.mp3',
+    title: {
+      'zh-TW': '科技巨頭決戰 ～ CEO Showdown',
+      en: 'Tech Titan Duel ~ CEO Showdown',
+      ja: 'テック巨頭決戦 ～ CEO Showdown',
+    },
+    subtitle: {
+      'zh-TW': 'Stage 1–4 總裁頭目戰 · 熾熱交響搖滾',
+      en: 'Stage 1–4 CEO Boss Theme · Intense Symphonic Rock',
+      ja: 'Stage 1–4 CEOボス戦 · 熾烈シンフォニックロック',
+    },
+    bpm: 174,
+    musicalKey: 'F# minor',
+    durationSec: 112,
+    styleTag: {
+      'zh-TW': '交響搖滾',
+      en: 'Symphonic Rock',
+      ja: 'シンフォニックロック',
+    },
+    unlockRule: { type: 'stage_cleared', stage: 1 },
+  },
+  {
+    id: 'ost_03_stage2',
+    trackId: 'stage2_stage',
+    file: 'stage2_neon_shrine.mp3',
+    title: {
+      'zh-TW': '霓虹穹頂與星艦軌道 ～ Neon Shrine',
+      en: 'Neon Dome & Orbital Shrine ~ Neon Shrine',
+      ja: 'ネオン穹頂と軌道神殿 ～ Neon Shrine',
+    },
+    subtitle: {
+      'zh-TW': 'Stage 2–3 元宇宙穹頂 & 星艦發射台 · 疾速歐陸舞曲搖滾',
+      en: 'Stage 2–3 Meta Dome & Starship Pad · Frantic Eurobeat Rock',
+      ja: 'Stage 2–3 仮想ドーム＆発射台 · ユーロビートロック',
+    },
+    bpm: 166,
+    musicalKey: 'G minor',
+    durationSec: 112,
+    styleTag: {
+      'zh-TW': '歐陸電音搖滾',
+      en: 'Eurobeat Rock',
+      ja: 'ユーロビートロック',
+    },
+    unlockRule: { type: 'stage_reached', stage: 2 },
+  },
+  {
+    id: 'ost_04_stage5',
+    trackId: 'stage5_stage',
+    file: 'stage5_crimson_tower.mp3',
+    title: {
+      'zh-TW': '緋紅星門與琥珀迴廊 ～ Crimson Tower',
+      en: 'Crimson Spire & Amber Cloister ~ Crimson Tower',
+      ja: '紅蓮の尖塔と琥珀回廊 ～ Crimson Tower',
+    },
+    subtitle: {
+      'zh-TW': 'Stage 4–5 開結高塔 & 憲章聖殿 · 史詩戲劇交響搖滾',
+      en: 'Stage 4–5 Open Knot Tower & Sanctuary · Dramatic Symphonic Rock',
+      ja: 'Stage 4–5 オープン塔＆聖殿 · 劇的シンフォニックロック',
+    },
+    bpm: 168,
+    musicalKey: 'C minor',
+    durationSec: 92,
+    styleTag: {
+      'zh-TW': '史詩交響搖滾',
+      en: 'Dramatic Rock',
+      ja: 'ドラマチックロック',
+    },
+    unlockRule: { type: 'stage_reached', stage: 4 },
+  },
+  {
+    id: 'ost_05_final_boss',
+    trackId: 'stage5_boss',
+    file: 'boss_final_emperor.mp3',
+    title: {
+      'zh-TW': '黎明前的最終聖約 ～ Final Boss Emperor',
+      en: 'Final Covenant Before Dawn ~ Final Boss Emperor',
+      ja: '夜明け前の最終聖約 ～ Final Boss Emperor',
+    },
+    subtitle: {
+      'zh-TW': 'Final Stage 憲章大司祭決戰 · 終極史詩交響搖滾',
+      en: 'Final Stage Constitutional Apex Duel · Epic Symphonic Rock',
+      ja: '最終決戦 憲章大司祭戦 · 究極シンフォニックロック',
+    },
+    bpm: 182,
+    musicalKey: 'E minor',
+    durationSec: 93,
+    styleTag: {
+      'zh-TW': '終極交響金屬',
+      en: 'Epic Symphonic',
+      ja: 'エピック交響ロック',
+    },
+    unlockRule: { type: 'stage_reached', stage: 5 },
+  },
+];
+
+export function isMusicRoomTrackUnlocked(
+  track: MusicRoomTrackMeta,
+  highestStageReached = 1,
+  highestStageCleared = 0,
+): boolean {
+  const rule = track.unlockRule;
+  if (rule.type === 'always') return true;
+  if (rule.type === 'stage_reached') {
+    return highestStageReached >= rule.stage;
+  }
+  return (
+    highestStageCleared >= rule.stage || highestStageReached > rule.stage
+  );
+}
+
 interface BgmManifest {
   tracks?: Record<string, string>;
 }
@@ -157,6 +337,8 @@ export class DanmakuAudioSystem {
   private currentTrackId: string | null = null;
   private bgmPlaySeq = 0;
   private htmlAudio: HTMLAudioElement | null = null;
+  private pendingAutoplayTrackId: string | null = null;
+  private autoplayListenersAttached = false;
 
   // Procedural chiptune sequencer state
   private seqTimer: number | null = null;
@@ -221,13 +403,121 @@ export class DanmakuAudioSystem {
     }
   }
 
+  private readonly handleAutoplayWake = (): void => {
+    const pending = this.pendingAutoplayTrackId;
+    this.removeAutoplayWakeListeners();
+
+    const ctx = this.ensureContext();
+    if (ctx && ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+
+    if (!pending) {
+      if (this.htmlAudio && this.htmlAudio.paused && this.currentTrackId) {
+        void this.htmlAudio.play().catch(() => {});
+      }
+      return;
+    }
+
+    if (this.htmlAudio && this.currentTrackId === pending) {
+      const audio = this.htmlAudio;
+      const seq = this.bgmPlaySeq;
+      const p = audio.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          if (seq === this.bgmPlaySeq && this.pendingAutoplayTrackId === pending) {
+            this.pendingAutoplayTrackId = null;
+          }
+        }).catch(() => {
+          if (
+            seq === this.bgmPlaySeq &&
+            this.currentTrackId === pending &&
+            !audio.error
+          ) {
+            this.pendingAutoplayTrackId = pending;
+            this.attachAutoplayWakeListeners();
+          }
+        });
+      } else {
+        this.pendingAutoplayTrackId = null;
+      }
+      return;
+    }
+
+    this.pendingAutoplayTrackId = null;
+    void this.playBgm(pending);
+  };
+
+  private attachAutoplayWakeListeners(): void {
+    if (this.autoplayListenersAttached || typeof window === 'undefined') {
+      return;
+    }
+    this.autoplayListenersAttached = true;
+    window.addEventListener('pointerdown', this.handleAutoplayWake, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener('keydown', this.handleAutoplayWake, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener('touchstart', this.handleAutoplayWake, {
+      capture: true,
+      passive: true,
+    });
+  }
+
+  private removeAutoplayWakeListeners(): void {
+    if (!this.autoplayListenersAttached || typeof window === 'undefined') {
+      return;
+    }
+    this.autoplayListenersAttached = false;
+    window.removeEventListener('pointerdown', this.handleAutoplayWake, true);
+    window.removeEventListener('keydown', this.handleAutoplayWake, true);
+    window.removeEventListener('touchstart', this.handleAutoplayWake, true);
+  }
+
   public unlock(): void {
     const ctx = this.ensureContext();
     if (ctx && ctx.state === 'suspended') {
       void ctx.resume().catch(() => {});
     }
+
+    const pending = this.pendingAutoplayTrackId;
     if (this.htmlAudio && this.htmlAudio.paused && this.currentTrackId) {
-      void this.htmlAudio.play().catch(() => {});
+      const audio = this.htmlAudio;
+      const seq = this.bgmPlaySeq;
+      const trackId = this.currentTrackId;
+      const p = audio.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          if (seq === this.bgmPlaySeq) {
+            if (this.pendingAutoplayTrackId === trackId) {
+              this.pendingAutoplayTrackId = null;
+            }
+            this.removeAutoplayWakeListeners();
+          }
+        }).catch(() => {
+          if (
+            seq === this.bgmPlaySeq &&
+            this.currentTrackId === trackId &&
+            !audio.error
+          ) {
+            this.pendingAutoplayTrackId = trackId;
+            this.attachAutoplayWakeListeners();
+          }
+        });
+      } else {
+        this.pendingAutoplayTrackId = null;
+        this.removeAutoplayWakeListeners();
+      }
+      return;
+    }
+
+    if (pending && this.currentTrackId !== pending) {
+      this.pendingAutoplayTrackId = null;
+      this.removeAutoplayWakeListeners();
+      void this.playBgm(pending);
     }
   }
 
@@ -329,20 +619,65 @@ export class DanmakuAudioSystem {
 
   public async playBgm(trackId: string): Promise<void> {
     if (!trackId) return;
-    if (this.currentTrackId === trackId && (this.htmlAudio || this.seqTimer)) {
-      return;
+
+    // If this track is already active:
+    // - If HTMLAudio is playing, no-op.
+    // - If HTMLAudio is paused (e.g. previously blocked by Autoplay Policy), try resuming immediately!
+    if (this.currentTrackId === trackId) {
+      if (this.htmlAudio) {
+        if (!this.htmlAudio.paused) {
+          this.pendingAutoplayTrackId = null;
+          this.removeAutoplayWakeListeners();
+          return;
+        }
+        const audio = this.htmlAudio;
+        const seq = this.bgmPlaySeq;
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+          playPromise
+            .then(() => {
+              if (seq === this.bgmPlaySeq) {
+                this.pendingAutoplayTrackId = null;
+                this.removeAutoplayWakeListeners();
+              }
+            })
+            .catch(() => {
+              if (seq === this.bgmPlaySeq && !audio.error) {
+                this.pendingAutoplayTrackId = trackId;
+                this.attachAutoplayWakeListeners();
+              }
+            });
+        } else {
+          this.pendingAutoplayTrackId = null;
+          this.removeAutoplayWakeListeners();
+        }
+        return;
+      }
+      if (this.seqTimer !== null) {
+        return;
+      }
     }
 
     const seq = ++this.bgmPlaySeq;
+    this.pendingAutoplayTrackId = null;
+    this.removeAutoplayWakeListeners();
     this.stopBgmInternal();
     this.currentTrackId = trackId;
 
-    const tracks = await this.loadManifestOnce();
+    // Avoid awaiting if manifest is already cached so user-gesture activation stays synchronous!
+    const tracks =
+      this.manifestTracks !== null
+        ? this.manifestTracks
+        : await this.loadManifestOnce();
     if (seq !== this.bgmPlaySeq) return; // superseded by newer playBgm call
 
     const rawUrl = tracks[trackId];
     if (rawUrl && typeof Audio !== 'undefined') {
-      const started = await this.tryStartHtmlAudio(normalizeBgmUrl(rawUrl), seq);
+      const started = await this.tryStartHtmlAudio(
+        normalizeBgmUrl(rawUrl),
+        trackId,
+        seq,
+      );
       if (started || seq !== this.bgmPlaySeq) {
         return;
       }
@@ -351,7 +686,11 @@ export class DanmakuAudioSystem {
     this.startProceduralLoop(trackId);
   }
 
-  private tryStartHtmlAudio(url: string, seq: number): Promise<boolean> {
+  private tryStartHtmlAudio(
+    url: string,
+    trackId: string,
+    seq: number,
+  ): Promise<boolean> {
     return new Promise<boolean>((resolve) => {
       try {
         const audio = new Audio(url);
@@ -373,6 +712,10 @@ export class DanmakuAudioSystem {
             if (this.htmlAudio === audio) {
               this.htmlAudio = null;
             }
+            if (this.pendingAutoplayTrackId === trackId) {
+              this.pendingAutoplayTrackId = null;
+              this.removeAutoplayWakeListeners();
+            }
             finish(false);
           },
           { once: true },
@@ -388,13 +731,35 @@ export class DanmakuAudioSystem {
                 finish(false);
                 return;
               }
+              if (this.pendingAutoplayTrackId === trackId) {
+                this.pendingAutoplayTrackId = null;
+              }
+              this.removeAutoplayWakeListeners();
               finish(true);
             })
             .catch(() => {
-              // Autoplay blocked prior to gesture — keep element ready to resume on unlock()
+              if (seq !== this.bgmPlaySeq) {
+                audio.pause();
+                finish(false);
+                return;
+              }
+              // Only fall back to procedural synth on a genuine media/network error.
+              // When merely blocked by browser Autoplay Policy (NotAllowedError), keep
+              // the real studio MP3 armed and wake it immediately on first gesture!
+              if (audio.error) {
+                if (this.htmlAudio === audio) {
+                  this.htmlAudio = null;
+                }
+                finish(false);
+                return;
+              }
+              this.pendingAutoplayTrackId = trackId;
+              this.attachAutoplayWakeListeners();
               finish(true);
             });
         } else {
+          this.pendingAutoplayTrackId = null;
+          this.removeAutoplayWakeListeners();
           finish(true);
         }
       } catch {
@@ -547,6 +912,8 @@ export class DanmakuAudioSystem {
   public stopBgm(): void {
     this.bgmPlaySeq += 1;
     this.currentTrackId = null;
+    this.pendingAutoplayTrackId = null;
+    this.removeAutoplayWakeListeners();
     this.stopBgmInternal();
   }
 

@@ -1,7 +1,16 @@
-import type { DanmakuSaveData, DifficultyId, Locale } from '../types/danmaku';
+import type {
+  DanmakuReplayRecord,
+  DanmakuSaveData,
+  DifficultyId,
+  Locale,
+  PlayableGirlId,
+  ReplayInputEvent,
+  ShotTypeId,
+} from '../types/danmaku';
 
 export const SAVE_STORAGE_KEY = 'pantheon_danmaku_save_v1';
 export const SAVE_VERSION = 1;
+export const MAX_SAVED_REPLAYS = 12;
 
 // Public OAuth2 Web Client ID (PKCE / browser GIS implicit token flow — NEVER embed a client_secret!)
 export const DEFAULT_GOOGLE_CLIENT_ID =
@@ -29,6 +38,9 @@ const VALID_DIFFICULTIES: DifficultyId[] = [
   'lunatic',
 ];
 const VALID_LOCALES: Locale[] = ['zh-TW', 'en', 'ja'];
+const VALID_GIRL_IDS: PlayableGirlId[] = ['gemini', 'chatgpt', 'claude'];
+const VALID_SHOT_TYPES: ShotTypeId[] = ['A', 'B'];
+const MAX_REPLAY_EVENTS = 120_000;
 
 function clampNum(val: unknown, min: number, max: number, fallback: number): number {
   const num = typeof val === 'number' ? val : Number(val);
@@ -42,6 +54,89 @@ function nonNegInt(val: unknown): number {
   return Math.floor(num);
 }
 
+function clampStageReached(val: unknown): 1 | 2 | 3 | 4 | 5 {
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num)) return 1;
+  return Math.max(1, Math.min(5, Math.floor(num))) as 1 | 2 | 3 | 4 | 5;
+}
+
+function clampStageCleared(val: unknown): 0 | 1 | 2 | 3 | 4 | 5 {
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num)) return 0;
+  return Math.max(0, Math.min(5, Math.floor(num))) as 0 | 1 | 2 | 3 | 4 | 5;
+}
+
+function sanitizeReplayRecord(raw: unknown): DanmakuReplayRecord | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+  if (!id) return null;
+
+  const characterId = VALID_GIRL_IDS.includes(obj.characterId as PlayableGirlId)
+    ? (obj.characterId as PlayableGirlId)
+    : 'gemini';
+  const shotType = VALID_SHOT_TYPES.includes(obj.shotType as ShotTypeId)
+    ? (obj.shotType as ShotTypeId)
+    : 'A';
+  const difficulty = VALID_DIFFICULTIES.includes(obj.difficulty as DifficultyId)
+    ? (obj.difficulty as DifficultyId)
+    : 'normal';
+
+  const stageStart = clampStageReached(obj.stageStart);
+  const stageReached = Math.max(
+    stageStart,
+    clampStageReached(obj.stageReached),
+  ) as 1 | 2 | 3 | 4 | 5;
+
+  const rawSeed = typeof obj.seed === 'number' ? obj.seed : Number(obj.seed);
+  const seed = Number.isFinite(rawSeed) ? (Math.floor(rawSeed) >>> 0) || 1337 : 1337;
+
+  const events: ReplayInputEvent[] = [];
+  if (Array.isArray(obj.events)) {
+    const limit = Math.min(obj.events.length, MAX_REPLAY_EVENTS);
+    for (let i = 0; i < limit; i++) {
+      const ev = obj.events[i];
+      if (!ev || typeof ev !== 'object') continue;
+      const eObj = ev as Record<string, unknown>;
+      events.push({
+        f: nonNegInt(eObj.f),
+        mask: nonNegInt(eObj.mask) & 0xff,
+      });
+    }
+  }
+
+  return {
+    id,
+    savedAt: nonNegInt(obj.savedAt) || Date.now(),
+    characterId,
+    shotType,
+    difficulty,
+    stageStart,
+    stageReached,
+    score: nonNegInt(obj.score),
+    cleared: Boolean(obj.cleared),
+    seed,
+    durationFrames: nonNegInt(obj.durationFrames),
+    events,
+  };
+}
+
+function sanitizeReplays(raw: unknown): DanmakuReplayRecord[] {
+  if (!Array.isArray(raw)) return [];
+  const byId = new Map<string, DanmakuReplayRecord>();
+  for (const item of raw) {
+    const clean = sanitizeReplayRecord(item);
+    if (!clean) continue;
+    const prev = byId.get(clean.id);
+    if (!prev || clean.savedAt >= prev.savedAt) {
+      byId.set(clean.id, clean);
+    }
+  }
+  return Array.from(byId.values())
+    .sort((a, b) => b.savedAt - a.savedAt)
+    .slice(0, MAX_SAVED_REPLAYS);
+}
+
 export function createDefaultSave(): DanmakuSaveData {
   return {
     version: SAVE_VERSION,
@@ -49,6 +144,9 @@ export function createDefaultSave(): DanmakuSaveData {
     hiScores: {},
     clears: {},
     capturedSpells: {},
+    highestStageReached: 1,
+    highestStageCleared: 0,
+    replays: [],
     settings: {
       locale: 'zh-TW',
       muted: false,
@@ -99,6 +197,18 @@ export function sanitizeDanmakuSave(raw: unknown): DanmakuSaveData {
     }
   }
 
+  const hasAnyClear = Object.values(clears).some((v) => (v ?? 0) > 0);
+  let highestStageCleared = clampStageCleared(obj.highestStageCleared);
+  if (hasAnyClear) {
+    highestStageCleared = 5;
+  }
+  let highestStageReached = clampStageReached(obj.highestStageReached);
+  if (highestStageCleared > highestStageReached) {
+    highestStageReached = highestStageCleared as 1 | 2 | 3 | 4 | 5;
+  }
+
+  const replays = sanitizeReplays(obj.replays);
+
   const rawSettings =
     obj.settings && typeof obj.settings === 'object'
       ? (obj.settings as Record<string, unknown>)
@@ -114,6 +224,9 @@ export function sanitizeDanmakuSave(raw: unknown): DanmakuSaveData {
     hiScores,
     clears,
     capturedSpells,
+    highestStageReached,
+    highestStageCleared,
+    replays,
     settings: {
       locale,
       muted: Boolean(rawSettings.muted),
@@ -213,12 +326,27 @@ export function mergeDanmakuSaves(
 
   const newerSettings = b.updatedAt > a.updatedAt ? b.settings : a.settings;
 
+  const highestStageCleared = Math.max(
+    a.highestStageCleared ?? 0,
+    b.highestStageCleared ?? 0,
+  ) as 0 | 1 | 2 | 3 | 4 | 5;
+  const highestStageReached = Math.max(
+    a.highestStageReached ?? 1,
+    b.highestStageReached ?? 1,
+    highestStageCleared,
+  ) as 1 | 2 | 3 | 4 | 5;
+
+  const replays = sanitizeReplays([...(a.replays ?? []), ...(b.replays ?? [])]);
+
   return {
     version: SAVE_VERSION,
     updatedAt: Math.max(a.updatedAt, b.updatedAt, Date.now()),
     hiScores,
     clears,
     capturedSpells,
+    highestStageReached,
+    highestStageCleared,
+    replays,
     settings: { ...newerSettings },
   };
 }
@@ -239,6 +367,8 @@ export function recordRunResult(
   }
   if (result.cleared) {
     next.clears[result.difficulty] = (next.clears[result.difficulty] ?? 0) + 1;
+    next.highestStageReached = 5;
+    next.highestStageCleared = 5;
   }
   if (result.capturedSpells && result.capturedSpells.length > 0) {
     for (const spellId of result.capturedSpells) {
@@ -247,6 +377,65 @@ export function recordRunResult(
       }
     }
   }
+  next.updatedAt = Date.now();
+  return saveDanmakuSave(next);
+}
+
+export function recordStageProgress(
+  save: DanmakuSaveData,
+  reached: number,
+  cleared: number,
+): DanmakuSaveData {
+  const next = sanitizeDanmakuSave(save);
+  const prevReached = next.highestStageReached ?? 1;
+  const prevCleared = next.highestStageCleared ?? 0;
+  const clampedCleared = Math.max(
+    prevCleared,
+    clampStageCleared(cleared),
+  ) as 0 | 1 | 2 | 3 | 4 | 5;
+  const clampedReached = Math.max(
+    prevReached,
+    clampStageReached(reached),
+    clampedCleared,
+  ) as 1 | 2 | 3 | 4 | 5;
+
+  if (clampedReached === prevReached && clampedCleared === prevCleared) {
+    return next;
+  }
+
+  next.highestStageReached = clampedReached;
+  next.highestStageCleared = clampedCleared;
+  next.updatedAt = Date.now();
+  return saveDanmakuSave(next);
+}
+
+export function addSavedReplay(
+  save: DanmakuSaveData,
+  replay: DanmakuReplayRecord,
+): DanmakuSaveData {
+  const next = sanitizeDanmakuSave(save);
+  const clean = sanitizeReplayRecord(replay);
+  if (!clean) return next;
+
+  const filtered = (next.replays ?? []).filter((r) => r.id !== clean.id);
+  next.replays = [clean, ...filtered]
+    .sort((a, b) => b.savedAt - a.savedAt)
+    .slice(0, MAX_SAVED_REPLAYS);
+  next.updatedAt = Date.now();
+  return saveDanmakuSave(next);
+}
+
+export function deleteSavedReplay(
+  save: DanmakuSaveData,
+  id: string,
+): DanmakuSaveData {
+  const next = sanitizeDanmakuSave(save);
+  const before = next.replays ?? [];
+  const after = before.filter((r) => r.id !== id);
+  if (after.length === before.length) {
+    return next;
+  }
+  next.replays = after;
   next.updatedAt = Date.now();
   return saveDanmakuSave(next);
 }

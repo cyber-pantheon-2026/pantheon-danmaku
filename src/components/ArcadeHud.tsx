@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import type {
   DanmakuHudSnapshot,
+  DanmakuRunMode,
   PlayableCharacterDef,
   ShotTypeId,
 } from '../types/danmaku';
@@ -20,6 +21,7 @@ export interface ArcadeHudProps {
   hud: DanmakuHudSnapshot;
   character: PlayableCharacterDef;
   shotType: ShotTypeId;
+  mode?: DanmakuRunMode;
   autoFire: boolean;
   muted: boolean;
   showPerf: boolean;
@@ -34,6 +36,7 @@ export const ArcadeHud = memo(function ArcadeHud({
   hud,
   character,
   shotType,
+  mode = 'arcade',
   autoFire,
   muted,
   showPerf,
@@ -45,6 +48,7 @@ export const ArcadeHud = memo(function ArcadeHud({
   const shotProfile = character.shots[shotType];
   const powerPct = Math.max(0, Math.min(100, (hud.power / 400) * 100));
 
+  const isInfiniteLives = mode === 'practice' || hud.lives >= 90;
   const livesCount = Math.max(0, Math.min(MAX_DISPLAY_PIPS, hud.lives));
   const bombsCount = Math.max(0, Math.min(MAX_DISPLAY_PIPS, hud.bombs));
 
@@ -75,9 +79,19 @@ export const ArcadeHud = memo(function ArcadeHud({
             })}
           </span>
         </div>
-        <span className={`dk-diff-pill dk-diff-pill--${hud.difficulty}`}>
-          {diffLabels[hud.difficulty]}
-        </span>
+        <div className="dk-hud-pills">
+          {mode === 'replay' && (
+            <span className="dk-mode-pill dk-mode-pill--replay">▶ REPLAY</span>
+          )}
+          {mode === 'practice' && (
+            <span className="dk-mode-pill dk-mode-pill--practice">
+              ∞ PRACTICE
+            </span>
+          )}
+          <span className={`dk-diff-pill dk-diff-pill--${hud.difficulty}`}>
+            {diffLabels[hud.difficulty]}
+          </span>
+        </div>
       </div>
 
       {/* 9-Digit Zero-Padded Arcade Hi-Score & Score */}
@@ -102,16 +116,22 @@ export const ArcadeHud = memo(function ArcadeHud({
           <span className="dk-res-label">
             {pick({ 'zh-TW': '殘機 PLAYER', en: 'PLAYER', ja: '残機 PLAYER' })}
           </span>
-          <span className="dk-pips" aria-label={`${livesCount}`}>
-            {Array.from({ length: Math.max(5, livesCount) }).map((_, i) => (
-              <span
-                key={i}
-                className={i < livesCount ? 'dk-pip-life' : 'dk-pip-empty'}
-              >
-                ★
-              </span>
-            ))}
-          </span>
+          {isInfiniteLives ? (
+            <span className="dk-lives-infinite" aria-label="Infinite Lives">
+              ∞
+            </span>
+          ) : (
+            <span className="dk-pips" aria-label={`${livesCount}`}>
+              {Array.from({ length: Math.max(5, livesCount) }).map((_, i) => (
+                <span
+                  key={i}
+                  className={i < livesCount ? 'dk-pip-life' : 'dk-pip-empty'}
+                >
+                  ★
+                </span>
+              ))}
+            </span>
+          )}
         </div>
 
         <div className="dk-res-row">

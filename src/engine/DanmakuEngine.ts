@@ -13,12 +13,15 @@ import type {
   BulletColorId,
   CutInEvent,
   DanmakuHudSnapshot,
+  DanmakuReplayRecord,
+  DanmakuRunMode,
   DanmakuStageDef,
   DialogueLine,
   DifficultyId,
   PlayableCharacterDef,
   PlayableGirlId,
   RenderWarningLaser,
+  ReplayInputEvent,
   ShotTypeId,
   StageWaveDef,
 } from '../types/danmaku';
@@ -39,6 +42,7 @@ import {
   SparkPool,
 } from './BulletPool';
 import {
+  DIFFICULTY_PATTERN_SCALE,
   emitBossPattern,
   emitMinionPattern,
   getBossTargetPosition,
@@ -58,6 +62,22 @@ const PLAYER_GRAZE_R = 18;
 const POC_LINE_Y = 170;
 const DEATHBOMB_WINDOW_SEC = 0.135; // 8 frames @ 60Hz
 const EXTEND_SCORE_THRESHOLDS = [2_500_000, 7_500_000, 15_000_000, 30_000_000];
+
+// Boss Phase-Showcase Protection (guarantees players experience every Boss phase & Spell Card)
+const BOSS_PHASE_INTRO_INVULN_SEC = 1.4;
+const BOSS_PHASE_RAMP_SEC = 4.5;
+const BOSS_MAX_DPS_RATIO = 0.105; // Soft per-second DPS cap: maxHp * 0.105 / sec
+const BOSS_DPS_BURST_WINDOW_SEC = 0.22;
+
+// Deterministic Replay Input Bitmask
+const INPUT_UP = 1;
+const INPUT_DOWN = 2;
+const INPUT_LEFT = 4;
+const INPUT_RIGHT = 8;
+const INPUT_SHOOT = 16;
+const INPUT_FOCUS = 32;
+const INPUT_BOMB = 64;
+const INPUT_ADVANCE_DIALOGUE = 128;
 
 function mapHexToBulletColor(hex: number): BulletColorId {
   const r = (hex >> 16) & 0xff;
@@ -128,11 +148,36 @@ export interface DanmakuEngineOptions {
   characterId: PlayableGirlId;
   shotType: ShotTypeId;
   difficulty: DifficultyId;
+  mode?: DanmakuRunMode;
+  startStage?: 1 | 2 | 3 | 4 | 5;
+  replay?: DanmakuReplayRecord | null;
   hiScore?: number;
   autoFire?: boolean;
   playerBulletAlpha?: number;
   onHudUpdate?: (snapshot: DanmakuHudSnapshot) => void;
   onRunEnd?: (result: DanmakuRunEndResult) => void;
+  onStageProgress?: (
+    reachedStage: 1 | 2 | 3 | 4 | 5,
+    clearedStage: 0 | 1 | 2 | 3 | 4 | 5,
+  ) => void;
+}
+
+export interface BossShowcaseStats {
+  phaseIntroInvulnSec: number;
+  phaseRampSec: number;
+  maxDpsRatio: number;
+  active: boolean;
+  stageIndex: number;
+  phaseIndex: number;
+  phaseElapsed: number;
+  damageMultiplier: number;
+  maxDpsCap: number;
+  dpsAllowance: number;
+  hp: number;
+  maxHp: number;
+  rawDamageThisPhase: number;
+  appliedDamageThisPhase: number;
+  clampedDamageThisPhase: number;
 }
 
 export interface DanmakuDebugApi {
@@ -161,6 +206,7 @@ export interface DanmakuDebugApi {
   jumpStage: (idx: 1 | 2 | 3 | 4 | 5) => void;
   setInvincible: (enabled: boolean) => void;
   getPhaseCount: () => number;
+  getBossShowcaseStats: () => BossShowcaseStats;
 }
 
 declare global {
@@ -197,6 +243,10 @@ interface ActiveBossState {
   age: number;
   defeated: boolean;
   introDone: boolean;
+  dpsAllowance: number;
+  rawDamageThisPhase: number;
+  appliedDamageThisPhase: number;
+  clampedDamageThisPhase: number;
 }
 
 interface ActiveWarningLaser {
@@ -217,6 +267,10 @@ export class DanmakuEngine {
   private readonly character: PlayableCharacterDef;
   private readonly shotType: ShotTypeId;
   private readonly difficulty: DifficultyId;
+  private readonly mode: DanmakuRunMode;
+  private readonly startStage: 1 | 2 | 3 | 4 | 5;
+  private readonly replayRecord: DanmakuReplayRecord | null;
+  private readonly runSeed: number;
   private readonly renderer: PixiDanmakuRenderer;
 
   // SoA Pools
@@ -225,8 +279,27 @@ export class DanmakuEngine {
   private readonly pickups = new PickupPool();
   private readonly sparks = new SparkPool();
 
-  // PRNG
+  // PRNG (seeded deterministically per run & stage)
   private rng = mulberry32(0x50a1_7e01);
+
+  // Stage progress tracking
+  private highestStageReachedThisRun: 1 | 2 | 3 | 4 | 5 = 1;
+  private highestStageClearedThisRun: 0 | 1 | 2 | 3 | 4 | 5 = 0;
+
+  // Deterministic 60Hz input recording & replay state
+  private simFrame = 0;
+  private activeInputMask = 0;
+  private prevRecordedMask = -1;
+  private recordedEvents: ReplayInputEvent[] = [];
+  private replayEvents: ReplayInputEvent[] = [];
+  private replayEventCursor = 0;
+  private replayCurrentMask = 0;
+  private pendingBombPulse = false;
+  private pendingAdvancePulse = false;
+  private alreadyBombedThisTick = false;
+  private alreadyAdvancedThisTick = false;
+  private prevTickBombBit = false;
+  private prevTickAdvanceBit = false;
 
   // Loop & timing
   private rafId: number | null = null;
@@ -314,9 +387,42 @@ export class DanmakuEngine {
 
   constructor(options: DanmakuEngineOptions) {
     this.options = options;
-    this.character = CHARACTER_MAP[options.characterId] ?? CHARACTER_MAP.gemini;
-    this.shotType = options.shotType;
-    this.difficulty = options.difficulty;
+    this.mode = options.mode ?? 'arcade';
+    this.replayRecord = options.replay ?? null;
+    this.character =
+      CHARACTER_MAP[this.replayRecord?.characterId ?? options.characterId] ??
+      CHARACTER_MAP.gemini;
+    this.shotType = this.replayRecord?.shotType ?? options.shotType;
+    this.difficulty = this.replayRecord?.difficulty ?? options.difficulty;
+
+    const rawStartStage =
+      this.mode === 'replay' && this.replayRecord
+        ? this.replayRecord.stageStart
+        : (options.startStage ?? 1);
+    this.startStage = Math.max(
+      1,
+      Math.min(5, Math.floor(rawStartStage)),
+    ) as 1 | 2 | 3 | 4 | 5;
+    this.highestStageReachedThisRun = this.startStage;
+
+    this.runSeed =
+      this.mode === 'replay' && this.replayRecord
+        ? this.replayRecord.seed >>> 0
+        : ((Date.now() & 0x7fffffff) || 1337) >>> 0;
+    this.rng = mulberry32(this.runSeed);
+
+    if (this.mode === 'replay' && this.replayRecord) {
+      this.replayEvents = this.replayRecord.events.map((ev) => ({
+        f: ev.f,
+        mask: ev.mask,
+      }));
+    }
+
+    if (this.mode === 'practice') {
+      this.lives = 99;
+      this.power = Math.min(400, 150 + (this.startStage - 1) * 50);
+    }
+
     this.hiScore = Math.max(0, Math.floor(options.hiScore ?? 0));
     this.autoFire = options.autoFire ?? true;
     this.playerBulletAlpha = options.playerBulletAlpha ?? 0.42;
@@ -332,7 +438,7 @@ export class DanmakuEngine {
 
     this.attachInputListeners();
     this.attachDebugHandle();
-    this.beginStage(1);
+    this.beginStage(this.startStage);
     this.emitHudNow();
 
     this.lastFrameMs = performance.now();
@@ -378,11 +484,53 @@ export class DanmakuEngine {
     return Array.from(this.capturedSpells);
   }
 
+  public getReplayRecord(): DanmakuReplayRecord {
+    const now = Date.now();
+    const eventsSource =
+      this.mode === 'replay' ? this.replayEvents : this.recordedEvents;
+    return {
+      id: `rep_${now.toString(36)}_${this.runSeed.toString(36)}`,
+      savedAt: now,
+      characterId: this.character.id,
+      shotType: this.shotType,
+      difficulty: this.difficulty,
+      stageStart: this.startStage,
+      stageReached: this.highestStageReachedThisRun,
+      score: this.score,
+      cleared: this.status === 'victory',
+      seed: this.runSeed,
+      durationFrames: this.simFrame,
+      events: eventsSource.map((ev) => ({ f: ev.f, mask: ev.mask })),
+    };
+  }
+
+  public getBossShowcaseStats(): BossShowcaseStats {
+    const b = this.boss;
+    const active = Boolean(b && !b.defeated && b.introDone);
+    return {
+      phaseIntroInvulnSec: BOSS_PHASE_INTRO_INVULN_SEC,
+      phaseRampSec: BOSS_PHASE_RAMP_SEC,
+      maxDpsRatio: BOSS_MAX_DPS_RATIO,
+      active,
+      stageIndex: this.stage.index,
+      phaseIndex: b ? b.phaseIndex : -1,
+      phaseElapsed: b ? b.phaseElapsed : 0,
+      damageMultiplier: b ? this.getBossDamageMultiplier(b.phaseElapsed) : 0,
+      maxDpsCap: b ? b.maxHp * BOSS_MAX_DPS_RATIO : 0,
+      dpsAllowance: b ? b.dpsAllowance : 0,
+      hp: b ? Math.max(0, b.hp) : 0,
+      maxHp: b ? b.maxHp : 0,
+      rawDamageThisPhase: b ? b.rawDamageThisPhase : 0,
+      appliedDamageThisPhase: b ? b.appliedDamageThisPhase : 0,
+      clampedDamageThisPhase: b ? b.clampedDamageThisPhase : 0,
+    };
+  }
+
   public continueRun(): void {
-    if (this.status !== 'gameover') return;
+    if (this.status !== 'gameover' || this.mode === 'replay') return;
     this.status = 'playing';
     this.runEndReported = false;
-    this.lives = 3;
+    this.lives = this.mode === 'practice' ? 99 : 3;
     this.bombs = 3;
     this.power = Math.max(200, this.power);
     this.score = 0;
@@ -401,6 +549,14 @@ export class DanmakuEngine {
   }
 
   public advanceDialogue(): void {
+    if (this.mode === 'replay') return;
+    if (this.dialogueMode === 'none') return;
+    this.executeAdvanceDialogue();
+    this.pendingAdvancePulse = true;
+    this.alreadyAdvancedThisTick = true;
+  }
+
+  private executeAdvanceDialogue(): void {
     if (this.dialogueMode === 'none') return;
     danmakuAudio.playUiClick();
     this.dialogueIdx += 1;
@@ -412,12 +568,23 @@ export class DanmakuEngine {
   }
 
   public skipDialogue(): void {
+    if (this.mode === 'replay') return;
     if (this.dialogueMode === 'none') return;
     danmakuAudio.playUiClick();
     this.finishDialogue();
   }
 
   public triggerBomb(): boolean {
+    if (this.mode === 'replay') return false;
+    const fired = this.executeTriggerBomb();
+    if (fired) {
+      this.pendingBombPulse = true;
+      this.alreadyBombedThisTick = true;
+    }
+    return fired;
+  }
+
+  private executeTriggerBomb(): boolean {
     if (this.status !== 'playing' || this.paused) return false;
     if (this.dialogueMode !== 'none') return false;
     if (!this.playerAlive) return false;
@@ -487,7 +654,17 @@ export class DanmakuEngine {
     this.enemyBullets.clear();
     this.playerBullets.clear();
     this.status = 'playing';
-    this.rng = mulberry32(0x1337_0000 + stageIndex * 7919);
+    this.rng = mulberry32((this.runSeed ^ (stageIndex * 0x9e3779b1)) >>> 0);
+
+    if (stageIndex > this.highestStageReachedThisRun) {
+      this.highestStageReachedThisRun = stageIndex;
+    }
+    if (this.mode === 'arcade') {
+      this.options.onStageProgress?.(
+        this.highestStageReachedThisRun,
+        this.highestStageClearedThisRun,
+      );
+    }
 
     void danmakuAudio.playBgm(this.stage.bgmStageId);
     this.emitHudNow();
@@ -520,6 +697,10 @@ export class DanmakuEngine {
       age: 0,
       defeated: false,
       introDone: false,
+      dpsAllowance: 0,
+      rawDamageThisPhase: 0,
+      appliedDamageThisPhase: 0,
+      clampedDamageThisPhase: 0,
     };
 
     void danmakuAudio.playBgm(this.stage.bgmBossId);
@@ -555,7 +736,9 @@ export class DanmakuEngine {
       this.boss.y = 136;
       this.beginBossPhase(0);
     } else if (prevMode === 'outro') {
-      if (this.stage.index < 5) {
+      if (this.mode === 'practice') {
+        this.triggerVictory();
+      } else if (this.stage.index < 5) {
         this.status = 'stage_clear';
         this.stageClearDelay = 1.45;
       } else {
@@ -584,6 +767,10 @@ export class DanmakuEngine {
     this.boss.spellBonusCurrent = phase.bonusScore;
     this.boss.spellFailed = false;
     this.boss.introDone = true;
+    this.boss.dpsAllowance = 0;
+    this.boss.rawDamageThisPhase = 0;
+    this.boss.appliedDamageThisPhase = 0;
+    this.boss.clampedDamageThisPhase = 0;
 
     if (phase.isSpell) {
       danmakuAudio.playSpellDeclare();
@@ -695,9 +882,25 @@ export class DanmakuEngine {
       this.spawnBurstSparks(PLAYFIELD_WIDTH * 0.5, 62, 36, 'cyan');
     }
 
+    if (this.stage.index > this.highestStageClearedThisRun) {
+      this.highestStageClearedThisRun = this.stage.index;
+    }
+    const nextReached = Math.min(5, this.stage.index + 1) as 1 | 2 | 3 | 4 | 5;
+    if (this.mode === 'arcade' && nextReached > this.highestStageReachedThisRun) {
+      this.highestStageReachedThisRun = nextReached;
+    }
+    if (this.mode === 'arcade') {
+      this.options.onStageProgress?.(
+        this.highestStageReachedThisRun,
+        this.highestStageClearedThisRun,
+      );
+    }
+
     const outroLines = getMatchupOutro(this.character.id, this.stage.bossId);
     if (outroLines.length > 0) {
       this.startDialogue('outro', outroLines);
+    } else if (this.mode === 'practice') {
+      this.triggerVictory();
     } else if (this.stage.index < 5) {
       this.status = 'stage_clear';
       this.stageClearDelay = 1.45;
@@ -710,9 +913,10 @@ export class DanmakuEngine {
 
   private triggerVictory(): void {
     this.status = 'victory';
+    const lifeBonusCount = this.mode === 'practice' ? 3 : this.lives;
     this.addScore(
       Math.round(
-        (this.lives * 500_000 + this.bombs * 200_000 + 1_000_000) *
+        (lifeBonusCount * 500_000 + this.bombs * 200_000 + 1_000_000) *
           DIFFICULTIES[this.difficulty].scoreMul,
       ),
     );
@@ -778,6 +982,75 @@ export class DanmakuEngine {
     this.rafId = requestAnimationFrame(this.loop);
   };
 
+  private computeLiveInputMask(): number {
+    let mask = 0;
+    if (this.keys.has('ArrowUp') || this.keys.has('KeyW')) mask |= INPUT_UP;
+    if (this.keys.has('ArrowDown') || this.keys.has('KeyS')) mask |= INPUT_DOWN;
+    if (this.keys.has('ArrowLeft') || this.keys.has('KeyA')) mask |= INPUT_LEFT;
+    if (this.keys.has('ArrowRight') || this.keys.has('KeyD')) mask |= INPUT_RIGHT;
+    if (
+      this.autoFire ||
+      this.keys.has('KeyZ') ||
+      this.keys.has('KeyJ') ||
+      this.pointerActive
+    ) {
+      mask |= INPUT_SHOOT;
+    }
+    if (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) {
+      mask |= INPUT_FOCUS;
+    }
+    if (this.pendingBombPulse) mask |= INPUT_BOMB;
+    if (this.pendingAdvancePulse) mask |= INPUT_ADVANCE_DIALOGUE;
+    return mask;
+  }
+
+  private sampleTickInputs(): void {
+    if (this.mode === 'replay') {
+      while (
+        this.replayEventCursor < this.replayEvents.length &&
+        this.replayEvents[this.replayEventCursor].f <= this.simFrame
+      ) {
+        this.replayCurrentMask = this.replayEvents[this.replayEventCursor].mask;
+        this.replayEventCursor += 1;
+      }
+      this.activeInputMask = this.replayCurrentMask;
+    } else {
+      const mask = this.computeLiveInputMask();
+      this.pendingBombPulse = false;
+      this.pendingAdvancePulse = false;
+      this.activeInputMask = mask;
+      if (this.mode === 'arcade' && mask !== this.prevRecordedMask) {
+        this.recordedEvents.push({ f: this.simFrame, mask });
+        this.prevRecordedMask = mask;
+      }
+    }
+
+    const advanceBit = (this.activeInputMask & INPUT_ADVANCE_DIALOGUE) !== 0;
+    const bombBit = (this.activeInputMask & INPUT_BOMB) !== 0;
+
+    if (
+      advanceBit &&
+      !this.prevTickAdvanceBit &&
+      !this.alreadyAdvancedThisTick &&
+      this.dialogueMode !== 'none'
+    ) {
+      this.executeAdvanceDialogue();
+    }
+    if (
+      bombBit &&
+      !this.prevTickBombBit &&
+      !this.alreadyBombedThisTick &&
+      this.dialogueMode === 'none'
+    ) {
+      this.executeTriggerBomb();
+    }
+
+    this.alreadyAdvancedThisTick = false;
+    this.alreadyBombedThisTick = false;
+    this.prevTickAdvanceBit = advanceBit;
+    this.prevTickBombBit = bombBit;
+  }
+
   private stepSimulation(dt: number): void {
     this.elapsed += dt;
     this.scrollY += dt * (this.boss && !this.boss.defeated ? 44 : 84);
@@ -805,6 +1078,15 @@ export class DanmakuEngine {
       this.shakeY = 0;
     }
 
+    if (this.status !== 'playing' && this.status !== 'stage_clear') {
+      this.stepSparks(dt);
+      return;
+    }
+
+    // Sample/record/playback deterministic 60Hz input bitmask before advancing frame
+    this.sampleTickInputs();
+    this.simFrame += 1;
+
     // Stage-clear auto-advance transition
     if (this.status === 'stage_clear') {
       this.stepPickups(dt);
@@ -817,8 +1099,20 @@ export class DanmakuEngine {
       return;
     }
 
-    if (this.status !== 'playing') {
-      this.stepSparks(dt);
+    // Safety cap for replays saved mid-run or truncated before natural end
+    if (
+      this.mode === 'replay' &&
+      this.replayRecord &&
+      this.replayRecord.durationFrames > 0 &&
+      this.simFrame > this.replayRecord.durationFrames + 180
+    ) {
+      if (this.replayRecord.cleared) {
+        this.triggerVictory();
+      } else {
+        this.status = 'gameover';
+        this.reportRunEnd('gameover', false);
+        this.emitHudNow();
+      }
       return;
     }
 
@@ -854,7 +1148,14 @@ export class DanmakuEngine {
   }
 
   private isFocused(): boolean {
-    return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    if (this.mode === 'replay') {
+      return (this.activeInputMask & INPUT_FOCUS) !== 0;
+    }
+    return (
+      (this.activeInputMask & INPUT_FOCUS) !== 0 ||
+      this.keys.has('ShiftLeft') ||
+      this.keys.has('ShiftRight')
+    );
   }
 
   private stepPlayerMovement(dt: number): void {
@@ -862,10 +1163,10 @@ export class DanmakuEngine {
 
     let dx = 0;
     let dy = 0;
-    if (this.keys.has('ArrowLeft') || this.keys.has('KeyA')) dx -= 1;
-    if (this.keys.has('ArrowRight') || this.keys.has('KeyD')) dx += 1;
-    if (this.keys.has('ArrowUp') || this.keys.has('KeyW')) dy -= 1;
-    if (this.keys.has('ArrowDown') || this.keys.has('KeyS')) dy += 1;
+    if (this.activeInputMask & INPUT_LEFT) dx -= 1;
+    if (this.activeInputMask & INPUT_RIGHT) dx += 1;
+    if (this.activeInputMask & INPUT_UP) dy -= 1;
+    if (this.activeInputMask & INPUT_DOWN) dy += 1;
 
     if (dx !== 0 || dy !== 0) {
       const len = Math.hypot(dx, dy);
@@ -918,11 +1219,7 @@ export class DanmakuEngine {
     if (!this.playerAlive) return;
 
     this.fireCooldown -= dt;
-    const shooting =
-      this.autoFire ||
-      this.keys.has('KeyZ') ||
-      this.keys.has('KeyJ') ||
-      this.pointerActive;
+    const shooting = (this.activeInputMask & INPUT_SHOOT) !== 0;
 
     if (shooting && this.fireCooldown <= 0) {
       this.fireCooldown = 0.072; // crisp ~14 shots/sec cadence
@@ -1083,8 +1380,10 @@ export class DanmakuEngine {
 
     if (this.boss && !this.boss.defeated && this.boss.introDone) {
       if (Math.hypot(this.boss.x - this.bombX, this.boss.y - this.bombY) <= this.bombRadius + 46) {
-        this.boss.hp -= dmgThisTick;
-        this.boss.hitFlash = 0.08;
+        const dealt = this.applyBossDamage(dmgThisTick);
+        if (dealt > 0) {
+          this.boss.hitFlash = 0.08;
+        }
         if (this.boss.hp <= 0) {
           this.completeCurrentBossPhase(false);
         }
@@ -1163,6 +1462,48 @@ export class DanmakuEngine {
         vx = 0;
         vy = 95;
         targetY = 145;
+      } else if (wave.formation === 'cross_strafe') {
+        const fromLeft = i % 2 === 0;
+        const pairIdx = Math.floor(i / 2);
+        x = fromLeft ? -18 - pairIdx * 34 : PLAYFIELD_WIDTH + 18 + pairIdx * 34;
+        y = 36 + pairIdx * 30;
+        vx = fromLeft ? 102 : -102;
+        vy = 76;
+        targetY = 180 + pairIdx * 28;
+        driftSign = fromLeft ? 1 : -1;
+      } else if (wave.formation === 'spiral_turret') {
+        const t = n <= 1 ? 0.5 : i / (n - 1);
+        x = n === 1 ? PLAYFIELD_WIDTH * 0.5 : 112 + t * (PLAYFIELD_WIDTH - 224);
+        y = -32 - (i % 2) * 24;
+        vx = 0;
+        vy = 88;
+        targetY = 128 + (i % 2) * 34;
+        driftSign = i % 2 === 0 ? 1 : -1;
+      } else if (wave.formation === 'sniper_squad') {
+        const t = n <= 1 ? 0.5 : (i + 0.5) / n;
+        x = 56 + t * (PLAYFIELD_WIDTH - 112);
+        y = -24 - Math.abs(t - 0.5) * 60;
+        vx = 0;
+        vy = 112;
+        targetY = 86 + (i % 2) * 28;
+        driftSign = i % 2 === 0 ? 1 : -1;
+      } else if (wave.formation === 'chain_bloom') {
+        const t = n <= 1 ? 0 : (i / (n - 1)) * 2 - 1;
+        x = PLAYFIELD_WIDTH * 0.5 + t * 205;
+        y = -28 - i * 38;
+        vx = 0;
+        vy = 72;
+        targetY = 155 + (i % 3) * 28;
+        driftSign = i % 2 === 0 ? 1 : -1;
+      } else if (wave.formation === 'side_sweep') {
+        const fromLeft = i % 2 === 0;
+        const lane = Math.floor(i / 2);
+        x = fromLeft ? -22 - lane * 44 : PLAYFIELD_WIDTH + 22 + lane * 44;
+        y = 92 + (lane % 3) * 44;
+        vx = fromLeft ? 132 : -132;
+        vy = 14;
+        targetY = y;
+        driftSign = fromLeft ? 1 : -1;
       } else if (wave.formation === 'midboss') {
         x = PLAYFIELD_WIDTH * 0.5;
         y = -40;
@@ -1174,15 +1515,27 @@ export class DanmakuEngine {
       const radius =
         wave.enemyKind === 'midboss'
           ? 28
-          : wave.enemyKind === 'turret' || wave.enemyKind === 'firewall'
-            ? 18
-            : 14;
+          : wave.enemyKind === 'spiraler'
+            ? 19
+            : wave.enemyKind === 'turret' || wave.enemyKind === 'firewall'
+              ? 18
+              : wave.enemyKind === 'bloomer'
+                ? 17
+                : wave.enemyKind === 'sniper'
+                  ? 15
+                  : 14;
       const fireInterval =
-        wave.enemyKind === 'midboss'
-          ? 0.95
-          : wave.enemyKind === 'turret'
-            ? 1.25
-            : 1.55;
+        wave.enemyKind === 'spiraler'
+          ? 0.34
+          : wave.enemyKind === 'midboss'
+            ? 0.95
+            : wave.enemyKind === 'turret'
+              ? 1.25
+              : wave.enemyKind === 'sniper'
+                ? 1.38
+                : wave.enemyKind === 'bloomer'
+                  ? 1.72
+                  : 1.55;
 
       this.minions.push({
         x,
@@ -1197,7 +1550,7 @@ export class DanmakuEngine {
         age: 0,
         hitFlash: 0,
         colorHex,
-        fireCooldown: 0.55 + i * 0.14,
+        fireCooldown: 0.38 + (i % 4) * 0.14,
         fireInterval,
         shotIndex: 0,
         bulletColor: wave.bulletColor,
@@ -1214,20 +1567,52 @@ export class DanmakuEngine {
       m.age += dt;
       if (m.hitFlash > 0) m.hitFlash = Math.max(0, m.hitFlash - dt);
 
-      if (m.kind === 'midboss' || m.kind === 'turret' || m.kind === 'firewall') {
+      if (m.formation === 'side_sweep') {
+        m.x += m.vx * dt;
+        m.y += (m.vy + Math.sin(m.age * 2.8) * 58) * dt;
+      } else if (m.formation === 'cross_strafe') {
+        m.x += m.vx * dt;
+        m.y += (m.vy + Math.cos(m.age * 2.1) * 26) * dt;
+      } else if (
+        m.kind === 'midboss' ||
+        m.kind === 'turret' ||
+        m.kind === 'firewall' ||
+        m.kind === 'spiraler' ||
+        (m.kind === 'sniper' && m.formation === 'sniper_squad')
+      ) {
+        const hoverLimit =
+          m.kind === 'midboss'
+            ? 9.5
+            : m.kind === 'spiraler'
+              ? 8.4
+              : m.kind === 'sniper'
+                ? 6.4
+                : 7.5;
+        const swaySpeed =
+          m.kind === 'midboss'
+            ? 85
+            : m.kind === 'spiraler'
+              ? 24
+              : m.kind === 'sniper'
+                ? 20
+                : 34;
         if (m.y < m.targetY) {
           m.y += m.vy * dt;
         } else {
-          m.x += Math.sin(m.age * 1.35 * m.driftSign) * (m.kind === 'midboss' ? 85 : 34) * dt;
-          if (m.age > (m.kind === 'midboss' ? 9.5 : 7.5)) {
-            m.y -= 130 * dt;
+          m.x += Math.sin(m.age * 1.35 * m.driftSign) * swaySpeed * dt;
+          if (m.age > hoverLimit) {
+            m.y -= 132 * dt;
           }
         }
       } else {
         m.x += m.vx * dt;
         m.y += m.vy * dt;
-        if (m.formation === 'v_formation' || m.formation === 'ring_drop') {
-          m.x += Math.sin(m.age * 2.2) * 32 * dt;
+        if (
+          m.formation === 'v_formation' ||
+          m.formation === 'ring_drop' ||
+          m.formation === 'chain_bloom'
+        ) {
+          m.x += Math.sin(m.age * 2.2 * m.driftSign) * 34 * dt;
         }
       }
 
@@ -1236,29 +1621,137 @@ export class DanmakuEngine {
         m.fireCooldown -= dt;
         if (m.fireCooldown <= 0) {
           m.fireCooldown = m.fireInterval;
-          emitMinionPattern(
-            this.enemyBullets,
-            m.kind,
-            m.x,
-            m.y,
-            this.playerX,
-            this.playerY,
-            m.bulletShape,
-            m.bulletColor,
-            this.difficulty,
-            m.shotIndex++,
-          );
+          if (
+            m.kind === 'sniper' ||
+            m.kind === 'spiraler' ||
+            m.kind === 'bloomer'
+          ) {
+            this.emitExpandedMinionPattern(m);
+          } else {
+            emitMinionPattern(
+              this.enemyBullets,
+              m.kind,
+              m.x,
+              m.y,
+              this.playerX,
+              this.playerY,
+              m.bulletShape,
+              m.bulletColor,
+              this.difficulty,
+              m.shotIndex++,
+            );
+          }
         }
       }
 
+      const pastGrace = m.age > 4.0;
       if (
-        m.y > PLAYFIELD_HEIGHT + 60 ||
-        m.y < -120 ||
-        m.x < -90 ||
-        m.x > PLAYFIELD_WIDTH + 90
+        m.y > PLAYFIELD_HEIGHT + 70 ||
+        (pastGrace && m.y < -120) ||
+        (m.vx > 0 && m.x > PLAYFIELD_WIDTH + 90) ||
+        (m.vx < 0 && m.x < -90) ||
+        (pastGrace && (m.x < -90 || m.x > PLAYFIELD_WIDTH + 90))
       ) {
         this.minions.splice(i, 1);
       }
+    }
+  }
+
+  private emitExpandedMinionPattern(m: MinionEntity): void {
+    const scale = DIFFICULTY_PATTERN_SCALE[this.difficulty];
+    const shotIdx = m.shotIndex++;
+    const aim = Math.atan2(this.playerY - m.y, this.playerX - m.x);
+
+    if (m.kind === 'sniper') {
+      // Aimed crisp needle fairy: stacked high-speed aimed needle burst
+      const stack =
+        this.difficulty === 'easy'
+          ? 2
+          : this.difficulty === 'lunatic'
+            ? 4
+            : 3;
+      const baseSpeed = 205 * scale.speed;
+      for (let k = 0; k < stack; k++) {
+        this.enemyBullets.spawnPolar(
+          m.x,
+          m.y,
+          baseSpeed + k * 24 * scale.speed,
+          aim,
+          4.8,
+          'needle',
+          m.bulletColor,
+          { flags: BULLET_FLAG_ALIGN_VEL },
+        );
+      }
+      if (this.difficulty === 'hard' || this.difficulty === 'lunatic') {
+        this.enemyBullets.spawnPolar(
+          m.x,
+          m.y,
+          baseSpeed * 0.92,
+          aim - 0.14,
+          4.6,
+          'needle',
+          m.bulletColor,
+          { flags: BULLET_FLAG_ALIGN_VEL },
+        );
+        this.enemyBullets.spawnPolar(
+          m.x,
+          m.y,
+          baseSpeed * 0.92,
+          aim + 0.14,
+          4.6,
+          'needle',
+          m.bulletColor,
+          { flags: BULLET_FLAG_ALIGN_VEL },
+        );
+      }
+      return;
+    }
+
+    if (m.kind === 'spiraler') {
+      // Rotating spiral turret emitting interwoven arms
+      const arms =
+        this.difficulty === 'easy'
+          ? 2
+          : this.difficulty === 'normal'
+            ? 3
+            : this.difficulty === 'hard'
+              ? 4
+              : 5;
+      const baseAng = shotIdx * 0.34 * m.driftSign;
+      const spd = 132 * scale.speed;
+      for (let k = 0; k < arms; k++) {
+        const ang = baseAng + (k * Math.PI * 2) / arms;
+        this.enemyBullets.spawnPolar(
+          m.x,
+          m.y,
+          spd,
+          ang,
+          5.2,
+          m.bulletShape,
+          m.bulletColor,
+          { flags: BULLET_FLAG_ALIGN_VEL },
+        );
+      }
+      return;
+    }
+
+    // 'bloomer' — expanding geometric blossom ring while descending
+    const count = Math.max(6, Math.round(8 * scale.density));
+    const offset = shotIdx * 0.38;
+    const spd = 114 * scale.speed;
+    for (let k = 0; k < count; k++) {
+      const ang = offset + (k * Math.PI * 2) / count;
+      this.enemyBullets.spawnPolar(
+        m.x,
+        m.y,
+        spd,
+        ang,
+        5.5,
+        m.bulletShape,
+        m.bulletColor,
+        { flags: BULLET_FLAG_ALIGN_VEL },
+      );
     }
   }
 
@@ -1267,12 +1760,66 @@ export class DanmakuEngine {
     this.minions.splice(idx, 1);
 
     danmakuAudio.playEnemyDie();
-    this.spawnBurstSparks(m.x, m.y, m.kind === 'midboss' ? 20 : 9, m.bulletColor);
+    this.spawnBurstSparks(
+      m.x,
+      m.y,
+      m.kind === 'midboss' ? 20 : m.kind === 'bloomer' ? 14 : 9,
+      m.bulletColor,
+    );
     const diff = DIFFICULTIES[this.difficulty];
-    this.addScore(Math.round((m.kind === 'midboss' ? 65_000 : 8_000) * diff.scoreMul));
+    const baseScore =
+      m.kind === 'midboss'
+        ? 65_000
+        : m.kind === 'spiraler'
+          ? 14_000
+          : m.kind === 'bloomer'
+            ? 12_000
+            : m.kind === 'sniper'
+              ? 10_000
+              : 8_000;
+    this.addScore(Math.round(baseScore * diff.scoreMul));
+
+    // Bloomer bursts into a fair, readable floral ring on death (with player safety clearance!)
+    if (
+      m.kind === 'bloomer' &&
+      !this.bombActive &&
+      m.y > 24 &&
+      m.y < PLAYFIELD_HEIGHT - 165 &&
+      Math.hypot(m.x - this.playerX, m.y - this.playerY) > 88
+    ) {
+      const scale = DIFFICULTY_PATTERN_SCALE[this.difficulty];
+      const petals =
+        this.difficulty === 'easy'
+          ? 6
+          : this.difficulty === 'normal'
+            ? 10
+            : this.difficulty === 'hard'
+              ? 14
+              : 18;
+      const aim = Math.atan2(this.playerY - m.y, this.playerX - m.x);
+      const spd = 122 * scale.speed;
+      for (let k = 0; k < petals; k++) {
+        const ang = aim + (k * Math.PI * 2) / petals;
+        this.enemyBullets.spawnPolar(
+          m.x,
+          m.y,
+          spd,
+          ang,
+          5.2,
+          m.bulletShape,
+          m.bulletColor,
+          { flags: BULLET_FLAG_ALIGN_VEL },
+        );
+      }
+    }
 
     // Drop Power / Point pickups
-    const dropCount = m.kind === 'midboss' ? 8 : m.kind === 'turret' ? 3 : 2;
+    const dropCount =
+      m.kind === 'midboss'
+        ? 8
+        : m.kind === 'turret' || m.kind === 'spiraler' || m.kind === 'bloomer'
+          ? 3
+          : 2;
     for (let i = 0; i < dropCount; i++) {
       const kind =
         this.power < 400 && i % 2 === 0 ? PickupKind.Power : PickupKind.Point;
@@ -1290,6 +1837,38 @@ export class DanmakuEngine {
     }
   }
 
+  private getBossDamageMultiplier(phaseElapsed: number): number {
+    if (phaseElapsed < BOSS_PHASE_INTRO_INVULN_SEC) {
+      return 0;
+    }
+    const rampProgress = Math.min(
+      1,
+      (phaseElapsed - BOSS_PHASE_INTRO_INVULN_SEC) / BOSS_PHASE_RAMP_SEC,
+    );
+    return 0.25 + 0.75 * rampProgress;
+  }
+
+  private applyBossDamage(rawDamage: number): number {
+    const b = this.boss;
+    if (!b || b.defeated || !b.introDone || rawDamage <= 0) return 0;
+
+    b.rawDamageThisPhase += rawDamage;
+    const mul = this.getBossDamageMultiplier(b.phaseElapsed);
+    if (mul <= 0) {
+      b.clampedDamageThisPhase += rawDamage;
+      return 0;
+    }
+
+    const scaled = rawDamage * mul;
+    const applied = Math.max(0, Math.min(scaled, b.dpsAllowance));
+    b.dpsAllowance = Math.max(0, b.dpsAllowance - applied);
+
+    b.hp -= applied;
+    b.appliedDamageThisPhase += applied;
+    b.clampedDamageThisPhase += Math.max(0, rawDamage - applied);
+    return applied;
+  }
+
   private stepBoss(dt: number): void {
     if (!this.boss || this.boss.defeated || !this.boss.introDone) return;
 
@@ -1301,6 +1880,13 @@ export class DanmakuEngine {
     b.phaseElapsed += dt;
     b.age += dt;
     if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - dt);
+
+    // Refill soft per-second DPS cap bucket once phase intro invulnerability finishes
+    if (b.phaseElapsed >= BOSS_PHASE_INTRO_INVULN_SEC) {
+      const dpsCapPerSec = b.maxHp * BOSS_MAX_DPS_RATIO;
+      const maxBurstAllowance = dpsCapPerSec * BOSS_DPS_BURST_WINDOW_SEC;
+      b.dpsAllowance = Math.min(maxBurstAllowance, b.dpsAllowance + dpsCapPerSec * dt);
+    }
 
     // Smooth choreography movement
     const target = getBossTargetPosition(phase.patternId, b.phaseElapsed, this.stage.index);
@@ -1418,11 +2004,13 @@ export class DanmakuEngine {
         const dx = pb.x[i] - b.x;
         const dy = pb.y[i] - b.y;
         if (dx * dx + dy * dy <= hitR * hitR) {
-          // Slight opening damage reduction during first 0.5s of phase
-          const dmgMul = b.phaseElapsed < 0.5 ? 0.25 : 1.0;
-          b.hp -= pb.damage[i] * dmgMul;
-          b.hitFlash = 0.05;
-          this.addScore(180);
+          const applied = this.applyBossDamage(pb.damage[i]);
+          if (applied > 0) {
+            b.hitFlash = 0.05;
+            this.addScore(180);
+          } else {
+            this.addScore(30);
+          }
           danmakuAudio.playEnemyHit();
           this.sparks.spawn(
             pb.x[i],
@@ -1744,6 +2332,17 @@ export class DanmakuEngine {
     // Clear bullets within safety radius so respawn is fair
     this.cancelBulletsToFaith(this.playerX, this.playerY, 260, false);
 
+    // Practice Mode: Infinite Lives! Never trigger gameover; refill bombs & respawn cleanly.
+    if (this.mode === 'practice') {
+      this.lives = 99;
+      this.bombs = Math.max(3, this.bombs);
+      this.invulnSec = 3.0;
+      this.playerX = PLAYFIELD_WIDTH * 0.5;
+      this.playerY = PLAYFIELD_HEIGHT - 96;
+      this.emitHudNow();
+      return;
+    }
+
     this.lives -= 1;
     if (this.lives < 0) {
       this.lives = 0;
@@ -1855,7 +2454,9 @@ export class DanmakuEngine {
         this.addScore(Math.round(20_000 * diffMul));
         if (this.lifeFrags >= 5) {
           this.lifeFrags -= 5;
-          this.lives = Math.min(8, this.lives + 1);
+          if (this.mode !== 'practice') {
+            this.lives = Math.min(8, this.lives + 1);
+          }
           danmakuAudio.playExtend();
         }
         break;
@@ -1955,7 +2556,9 @@ export class DanmakuEngine {
       this.score >= EXTEND_SCORE_THRESHOLDS[this.nextExtendIdx]
     ) {
       this.nextExtendIdx += 1;
-      this.lives = Math.min(8, this.lives + 1);
+      if (this.mode !== 'practice') {
+        this.lives = Math.min(8, this.lives + 1);
+      }
       danmakuAudio.playExtend();
     }
   }
@@ -2100,7 +2703,7 @@ export class DanmakuEngine {
       difficulty: this.difficulty,
       score: this.score,
       hiScore: Math.max(this.hiScore, this.score),
-      lives: this.lives,
+      lives: this.mode === 'practice' ? 99 : this.lives,
       bombs: this.bombs,
       power: this.power,
       graze: this.graze,
@@ -2153,16 +2756,17 @@ export class DanmakuEngine {
     }
 
     if (this.paused) return;
+    if (this.mode === 'replay') return;
 
     if (this.dialogueMode !== 'none') {
       if (!e.repeat && (code === 'KeyZ' || code === 'Enter' || code === 'Space')) {
-        this.advanceDialogue();
+        this.pendingAdvancePulse = true;
       }
       return;
     }
 
     if (!e.repeat && (code === 'KeyX' || code === 'KeyK' || code === 'Space')) {
-      this.triggerBomb();
+      this.pendingBombPulse = true;
     }
 
     this.keys.add(code);
@@ -2180,6 +2784,7 @@ export class DanmakuEngine {
 
   private handlePointerDown = (e: PointerEvent): void => {
     danmakuAudio.unlock();
+    if (this.mode === 'replay') return;
     if (this.paused || this.status !== 'playing') return;
     this.pointerActive = true;
     this.pointerId = e.pointerId;
@@ -2194,6 +2799,7 @@ export class DanmakuEngine {
   };
 
   private handlePointerMove = (e: PointerEvent): void => {
+    if (this.mode === 'replay') return;
     if (!this.pointerActive || this.pointerId !== e.pointerId) return;
     if (this.paused || this.status !== 'playing' || !this.playerAlive) return;
 
@@ -2212,6 +2818,7 @@ export class DanmakuEngine {
   };
 
   private handlePointerUp = (e: PointerEvent): void => {
+    if (this.mode === 'replay') return;
     if (this.pointerId !== e.pointerId) return;
     const wasTap = this.pointerMovedDist < 10;
     this.pointerActive = false;
@@ -2329,6 +2936,7 @@ export class DanmakuEngine {
         this.debugInvincible = Boolean(enabled);
       },
       getPhaseCount: () => this.stage.phases.length,
+      getBossShowcaseStats: () => this.getBossShowcaseStats(),
     };
   }
 }

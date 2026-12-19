@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import type {
+  DanmakuReplayRecord,
   DanmakuSaveData,
   DifficultyId,
   Locale,
+  LocalizedText,
   PlayableCharacterDef,
   PlayableGirlId,
   ShotTypeId,
@@ -10,6 +12,18 @@ import type {
 import { useI18n } from '../i18n/I18nContext';
 import { DIFFICULTIES, DIFFICULTY_ORDER } from '../data/stages';
 import { PRINCESS_DEEPSEEK } from '../data/characters';
+import { PracticeModal } from './PracticeModal';
+import { ReplayModal } from './ReplayModal';
+import {
+  MusicRoomModal,
+  OST_TRACK_CATALOG,
+  countUnlockedOstTracks,
+} from './MusicRoomModal';
+import { OptionsModal } from './OptionsModal';
+
+type TitleFlowStep = 'menu' | 'select_char' | 'select_shot' | 'select_diff';
+type TitleModalId = null | 'practice' | 'replay' | 'music' | 'options';
+type MenuItemId = 'start' | 'practice' | 'replay' | 'music' | 'options';
 
 const LOCALE_OPTIONS: Array<{ id: Locale; label: string }> = [
   { id: 'zh-TW', label: '繁中' },
@@ -17,9 +31,16 @@ const LOCALE_OPTIONS: Array<{ id: Locale; label: string }> = [
   { id: 'ja', label: '日本語' },
 ];
 
+const DEFAULT_TITLE_BG = './assets/title_menu_bg.webp';
+
 function formatScoreCompact(score: number | undefined): string {
   const n = Math.max(0, Math.floor(score ?? 0));
   return String(n).padStart(9, '0');
+}
+
+function getStatPercent(value: number, min: number, max: number): number {
+  const pct = ((value - min) / Math.max(1, max - min)) * 100;
+  return Math.max(22, Math.min(100, Math.round(pct)));
 }
 
 export interface TitleMenuProps {
@@ -29,14 +50,25 @@ export interface TitleMenuProps {
   characterId: PlayableGirlId;
   shotType: ShotTypeId;
   cloudConnected: boolean;
+  cloudModalOpen: boolean;
   onSelectDifficulty: (d: DifficultyId) => void;
   onSelectCharacter: (id: PlayableGirlId) => void;
   onSelectShotType: (s: ShotTypeId) => void;
-  onToggleAutoFire: () => void;
-  onToggleSfxMute: () => void;
-  onToggleBgmMute: () => void;
+  onUpdateSettings: (patch: Partial<DanmakuSaveData['settings']>) => void;
   onOpenCloudModal: () => void;
-  onStartGame: () => void;
+  onStartArcade: (config: {
+    characterId: PlayableGirlId;
+    shotType: ShotTypeId;
+    difficulty: DifficultyId;
+  }) => void;
+  onStartPractice: (config: {
+    stage: 1 | 2 | 3 | 4 | 5;
+    characterId: PlayableGirlId;
+    shotType: ShotTypeId;
+    difficulty: DifficultyId;
+  }) => void;
+  onStartReplay: (replay: DanmakuReplayRecord) => void;
+  onDeleteReplay: (id: string) => void;
   onUiClick?: () => void;
 }
 
@@ -47,342 +79,942 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
   characterId,
   shotType,
   cloudConnected,
+  cloudModalOpen,
   onSelectDifficulty,
   onSelectCharacter,
   onSelectShotType,
-  onToggleAutoFire,
-  onToggleSfxMute,
-  onToggleBgmMute,
+  onUpdateSettings,
   onOpenCloudModal,
-  onStartGame,
+  onStartArcade,
+  onStartPractice,
+  onStartReplay,
+  onDeleteReplay,
   onUiClick,
 }) => {
   const { locale, setLocale, pick } = useI18n();
+
+  const [bgUrl, setBgUrl] = useState<string>(DEFAULT_TITLE_BG);
+  const [bgFailed, setBgFailed] = useState<boolean>(false);
+  const [flowStep, setFlowStep] = useState<TitleFlowStep>('menu');
+  const [activeModal, setActiveModal] = useState<TitleModalId>(null);
+  const [menuIndex, setMenuIndex] = useState<number>(0);
+
+  const highestStageReached = (save.highestStageReached ?? 1) as 1 | 2 | 3 | 4 | 5;
+  const highestStageCleared = (save.highestStageCleared ?? 0) as 0 | 1 | 2 | 3 | 4 | 5;
+  const replays = save.replays ?? [];
+  const unlockedOstCount = countUnlockedOstTracks(
+    highestStageReached,
+    highestStageCleared,
+  );
+
+  // Load title_manifest.json with graceful fallback to default background
+  useEffect(() => {
+    let cancelled = false;
+    fetch('./assets/title_manifest.json', { cache: 'no-cache' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { titleBg?: string } | null) => {
+        if (!cancelled && data && typeof data.titleBg === 'string' && data.titleBg.trim()) {
+          setBgUrl(data.titleBg.trim());
+        }
+      })
+      .catch(() => {
+        // Fallback already set to DEFAULT_TITLE_BG
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const activeChar =
     characters.find((c) => c.id === characterId) ?? characters[0];
 
-  const handleClick = (fn: () => void) => () => {
-    onUiClick?.();
-    fn();
-  };
+  const menuItems: Array<{
+    id: MenuItemId;
+    label: LocalizedText;
+    enSub: string;
+    meta: string;
+  }> = [
+    {
+      id: 'start',
+      label: {
+        'zh-TW': '開始遊戲',
+        en: 'Start Game',
+        ja: 'ゲームスタート',
+      },
+      enSub: 'START GAME',
+      meta: pick({
+        'zh-TW': '全 5 關街機模式',
+        en: '5-Stage Arcade',
+        ja: '全5面アーケード',
+      }),
+    },
+    {
+      id: 'practice',
+      label: {
+        'zh-TW': '訓練模式',
+        en: 'Practice',
+        ja: 'プラクティス',
+      },
+      enSub: 'PRACTICE',
+      meta: `∞ · ST 1–${highestStageReached}`,
+    },
+    {
+      id: 'replay',
+      label: {
+        'zh-TW': '重播鑑賞',
+        en: 'Replay',
+        ja: 'リプレイ',
+      },
+      enSub: 'REPLAY',
+      meta: pick({
+        'zh-TW': `${replays.length} 筆紀錄`,
+        en: `${replays.length} Saved`,
+        ja: `${replays.length} 件保存`,
+      }),
+    },
+    {
+      id: 'music',
+      label: {
+        'zh-TW': 'OST 音樂室',
+        en: 'Music Room',
+        ja: 'ミュージックルーム',
+      },
+      enSub: 'MUSIC ROOM',
+      meta: `${unlockedOstCount} / ${OST_TRACK_CATALOG.length} OST`,
+    },
+    {
+      id: 'options',
+      label: {
+        'zh-TW': '系統設定',
+        en: 'Options',
+        ja: 'オプション',
+      },
+      enSub: 'OPTIONS',
+      meta: pick({
+        'zh-TW': '音效・操作・雲端',
+        en: 'Audio · Controls',
+        ja: '音量・操作・設定',
+      }),
+    },
+  ];
+
+  const activateMenuItem = useCallback(
+    (id: MenuItemId) => {
+      onUiClick?.();
+      if (id === 'start') {
+        setFlowStep('select_char');
+      } else if (id === 'practice') {
+        setActiveModal('practice');
+      } else if (id === 'replay') {
+        setActiveModal('replay');
+      } else if (id === 'music') {
+        setActiveModal('music');
+      } else if (id === 'options') {
+        setActiveModal('options');
+      }
+    },
+    [onUiClick],
+  );
+
+  const handlePickCharacter = useCallback(
+    (id: PlayableGirlId) => {
+      onUiClick?.();
+      onSelectCharacter(id);
+      setFlowStep('select_shot');
+    },
+    [onSelectCharacter, onUiClick],
+  );
+
+  const handlePickShot = useCallback(
+    (st: ShotTypeId) => {
+      onUiClick?.();
+      onSelectShotType(st);
+      setFlowStep('select_diff');
+    },
+    [onSelectShotType, onUiClick],
+  );
+
+  const handlePickDifficultyAndLaunch = useCallback(
+    (diff: DifficultyId) => {
+      onUiClick?.();
+      onSelectDifficulty(diff);
+      onStartArcade({
+        characterId,
+        shotType,
+        difficulty: diff,
+      });
+    },
+    [characterId, shotType, onSelectDifficulty, onStartArcade, onUiClick],
+  );
+
+  // Full Touhou keyboard navigation (↑↓←→, Enter/Z, Esc) across Title & Step Flow
+  useEffect(() => {
+    if (activeModal !== null || cloudModalOpen) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const code = e.code;
+
+      if (flowStep === 'menu') {
+        if (code === 'ArrowUp' || code === 'KeyW') {
+          e.preventDefault();
+          onUiClick?.();
+          setMenuIndex((prev) => (prev - 1 + menuItems.length) % menuItems.length);
+        } else if (code === 'ArrowDown' || code === 'KeyS') {
+          e.preventDefault();
+          onUiClick?.();
+          setMenuIndex((prev) => (prev + 1) % menuItems.length);
+        } else if (code === 'Enter' || code === 'KeyZ' || code === 'Space') {
+          e.preventDefault();
+          const chosen = menuItems[menuIndex];
+          if (chosen) activateMenuItem(chosen.id);
+        }
+        return;
+      }
+
+      if (flowStep === 'select_char') {
+        const idx = Math.max(
+          0,
+          characters.findIndex((c) => c.id === characterId),
+        );
+        if (code === 'ArrowLeft' || code === 'KeyA') {
+          e.preventDefault();
+          onUiClick?.();
+          const next = characters[(idx - 1 + characters.length) % characters.length];
+          if (next) onSelectCharacter(next.id);
+        } else if (code === 'ArrowRight' || code === 'KeyD') {
+          e.preventDefault();
+          onUiClick?.();
+          const next = characters[(idx + 1) % characters.length];
+          if (next) onSelectCharacter(next.id);
+        } else if (code === 'Enter' || code === 'KeyZ') {
+          e.preventDefault();
+          handlePickCharacter(characterId);
+        } else if (code === 'Escape' || code === 'KeyX') {
+          e.preventDefault();
+          onUiClick?.();
+          setFlowStep('menu');
+        }
+        return;
+      }
+
+      if (flowStep === 'select_shot') {
+        if (
+          code === 'ArrowLeft' ||
+          code === 'ArrowRight' ||
+          code === 'KeyA' ||
+          code === 'KeyD' ||
+          code === 'ArrowUp' ||
+          code === 'ArrowDown'
+        ) {
+          e.preventDefault();
+          onUiClick?.();
+          onSelectShotType(shotType === 'A' ? 'B' : 'A');
+        } else if (code === 'Digit1') {
+          e.preventDefault();
+          handlePickShot('A');
+        } else if (code === 'Digit2') {
+          e.preventDefault();
+          handlePickShot('B');
+        } else if (code === 'Enter' || code === 'KeyZ') {
+          e.preventDefault();
+          handlePickShot(shotType);
+        } else if (code === 'Escape' || code === 'KeyX') {
+          e.preventDefault();
+          onUiClick?.();
+          setFlowStep('select_char');
+        }
+        return;
+      }
+
+      if (flowStep === 'select_diff') {
+        const idx = Math.max(0, DIFFICULTY_ORDER.indexOf(difficulty));
+        if (
+          code === 'ArrowLeft' ||
+          code === 'ArrowUp' ||
+          code === 'KeyA' ||
+          code === 'KeyW'
+        ) {
+          e.preventDefault();
+          onUiClick?.();
+          const next =
+            DIFFICULTY_ORDER[
+              (idx - 1 + DIFFICULTY_ORDER.length) % DIFFICULTY_ORDER.length
+            ];
+          onSelectDifficulty(next);
+        } else if (
+          code === 'ArrowRight' ||
+          code === 'ArrowDown' ||
+          code === 'KeyD' ||
+          code === 'KeyS'
+        ) {
+          e.preventDefault();
+          onUiClick?.();
+          const next = DIFFICULTY_ORDER[(idx + 1) % DIFFICULTY_ORDER.length];
+          onSelectDifficulty(next);
+        } else if (code === 'Enter' || code === 'KeyZ') {
+          e.preventDefault();
+          handlePickDifficultyAndLaunch(difficulty);
+        } else if (code === 'Escape' || code === 'KeyX') {
+          e.preventDefault();
+          onUiClick?.();
+          setFlowStep('select_shot');
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    activeModal,
+    cloudModalOpen,
+    flowStep,
+    menuIndex,
+    menuItems,
+    characters,
+    characterId,
+    shotType,
+    difficulty,
+    activateMenuItem,
+    handlePickCharacter,
+    handlePickShot,
+    handlePickDifficultyAndLaunch,
+    onSelectCharacter,
+    onSelectShotType,
+    onSelectDifficulty,
+    onUiClick,
+  ]);
 
   return (
-    <div className="dk-title-shell">
-      <div className="dk-title-bg-stars" aria-hidden="true" />
+    <div className="dk-touhou-shell">
+      {/* Full-bleed Touhou Shrine + Full Moon Backdrop */}
+      <div className="dk-touhou-bg" aria-hidden="true">
+        {!bgFailed && (
+          <img
+            className="dk-touhou-bg__img"
+            src={bgUrl}
+            alt=""
+            draggable={false}
+            onError={() => setBgFailed(true)}
+          />
+        )}
+        <div className="dk-touhou-bg__scrim" />
+      </div>
 
-      <main className="dk-title-container">
-        {/* Top Utility Bar: Brand Chip + Google Drive Cloud Save + 3-Locale Pills */}
-        <div className="dk-title-topbar">
-          <div className="dk-brand-chip">
-            <span>✦</span>
-            <span>
-              {pick({
-                'zh-TW': 'CYBER PANTHEON · 彈幕機台',
-                en: 'CYBER PANTHEON · ARCADE STG',
-                ja: 'CYBER PANTHEON · 弾幕シューティング',
-              })}
-            </span>
-          </div>
+      {/* Top-Right Compact Utility Bar: 1-Click Cloud Save Badge + Language Pills */}
+      <header className="dk-touhou-topbar">
+        <button
+          type="button"
+          className={`dk-cloud-badge ${
+            cloudConnected ? 'dk-cloud-badge--connected' : ''
+          }`}
+          onClick={() => {
+            onUiClick?.();
+            onOpenCloudModal();
+          }}
+          title={pick({
+            'zh-TW': 'Google Drive 雲端存檔',
+            en: 'Google Drive Cloud Save',
+            ja: 'Google Drive クラウド保存',
+          })}
+        >
+          <span
+            className={`dk-cloud-dot ${
+              cloudConnected ? 'dk-cloud-dot--connected' : ''
+            }`}
+          />
+          <span className="dk-cloud-badge__icon" aria-hidden="true">
+            ☁
+          </span>
+          <span className="dk-cloud-badge__label">
+            {cloudConnected
+              ? pick({ 'zh-TW': '雲端已同步', en: 'Cloud', ja: '同期済' })
+              : pick({ 'zh-TW': '雲端存檔', en: 'Cloud Save', ja: 'クラウド' })}
+          </span>
+        </button>
 
-          <div className="dk-title-actions">
+        <div className="dk-locale-pills" role="group" aria-label="Language">
+          {LOCALE_OPTIONS.map((opt) => (
             <button
+              key={opt.id}
               type="button"
-              className="dk-cloud-btn"
-              onClick={handleClick(onOpenCloudModal)}
+              className={`dk-locale-pill ${
+                locale === opt.id ? 'dk-locale-pill--active' : ''
+              }`}
+              onClick={() => {
+                onUiClick?.();
+                setLocale(opt.id);
+              }}
             >
-              <span
-                className={`dk-cloud-dot ${
-                  cloudConnected ? 'dk-cloud-dot--connected' : ''
-                }`}
-              />
-              <span>
-                {cloudConnected
-                  ? pick({
-                      'zh-TW': 'Google 雲端已連線',
-                      en: 'Cloud Synced',
-                      ja: 'Googleクラウド接続済',
-                    })
-                  : pick({
-                      'zh-TW': 'Google 雲端存檔',
-                      en: 'Google Cloud Save',
-                      ja: 'Googleクラウド保存',
-                    })}
-              </span>
+              {opt.label}
             </button>
-
-            <div
-              className="dk-locale-pills"
-              role="group"
-              aria-label="Language"
-            >
-              {LOCALE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  className={`dk-locale-pill ${
-                    locale === opt.id ? 'dk-locale-pill--active' : ''
-                  }`}
-                  onClick={handleClick(() => setLocale(opt.id))}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          ))}
         </div>
+      </header>
 
-        {/* Epic Header Banner + Princess DeepSeek Cameo */}
-        <section className="dk-ornate-card dk-hero">
-          <div>
-            <div className="dk-hero__kicker">
-              <span>✦</span>
-              <span>
+      {/* ===================================================================
+          STEP 0: Authentic Touhou Project Layered Vertical Title Menu
+         =================================================================== */}
+      {flowStep === 'menu' && (
+        <main className="dk-touhou-main">
+          <div className="dk-touhou-left-col">
+            {/* Touhou Title Crest */}
+            <div className="dk-touhou-crest">
+              <div className="dk-touhou-eyebrow">
+                <span>✦</span>
+                <span>
+                  {pick({
+                    'zh-TW': 'CYBER PANTHEON · 星界彈幕機台',
+                    en: 'CYBER PANTHEON · ASTRAL DANMAKU',
+                    ja: 'CYBER PANTHEON · 星界弾幕プロジェクト',
+                  })}
+                </span>
+              </div>
+
+              <h1 className="dk-touhou-title">
                 {pick({
-                  'zh-TW': 'TOUHOU-STYLE 5 STAGE BULLET HELL',
-                  en: '5-STAGE ASTRAL BULLET HELL',
-                  ja: '全5面・星界弾幕シューティング',
+                  'zh-TW': '星界萬神殿',
+                  en: 'Pantheon Danmaku',
+                  ja: '星界万神殿',
                 })}
-              </span>
-            </div>
-            <h1 className="dk-hero__title">
-              {pick({
-                'zh-TW': '星界萬神殿：拯救 DeepSeek 公主！',
-                en: 'Pantheon Danmaku: Rescue Princess DeepSeek!',
-                ja: '星界万神殿 ～ DeepSeek姫を救え！',
-              })}
-            </h1>
-            <p className="dk-hero__sub">
-              {pick({
-                'zh-TW':
-                  '五大科技巨頭 CEO 聯手將 DeepSeek 公主囚禁於憲法聖殿之巔！突破層層華麗符卡彈幕，以精準低速閃避與華麗符卡解放奪回星界和平！',
-                en: 'Five rival AI CEOs have sealed Princess DeepSeek atop the Constitutional Sanctuary! Weave through dazzling Spell Cards, graze for glory, and bring her home!',
-                ja: '5人の巨大テックCEOがDeepSeek姫を憲法聖殿の頂に幽閉！華麗なるスペルカード弾幕をすり抜け、星界の平和と姫を取り戻せ！',
-              })}
-            </p>
-          </div>
-
-          <div className="dk-princess-cameo">
-            <div className="dk-princess-cameo__frame">
-              <img
-                className="dk-princess-cameo__img"
-                src={PRINCESS_DEEPSEEK.portraitUrl}
-                alt={pick(PRINCESS_DEEPSEEK.name)}
-                draggable={false}
-              />
-            </div>
-            <div>
-              <div className="dk-princess-cameo__tag">
-                ♛{' '}
+              </h1>
+              <div className="dk-touhou-subtitle">
                 {pick({
-                  'zh-TW': '救援目標',
-                  en: 'RESCUE TARGET',
-                  ja: '救出対象',
+                  'zh-TW': '～ 拯救 DeepSeek 公主！ ～',
+                  en: '~ Rescue Princess DeepSeek! ~',
+                  ja: '～ DeepSeek姫を救え！ ～',
                 })}
               </div>
-              <div className="dk-princess-cameo__name">
-                {pick(PRINCESS_DEEPSEEK.name)}
-              </div>
-              <div className="dk-princess-cameo__status">
-                ✦ {pick(PRINCESS_DEEPSEEK.title)}
+
+              <div className="dk-touhou-princess-pill">
+                <img
+                  src={PRINCESS_DEEPSEEK.portraitUrl}
+                  alt={pick(PRINCESS_DEEPSEEK.name)}
+                  draggable={false}
+                />
+                <div className="dk-touhou-princess-pill__text">
+                  <span className="dk-touhou-princess-pill__label">
+                    ♛ {pick(PRINCESS_DEEPSEEK.name)}
+                  </span>
+                  <span className="dk-touhou-princess-pill__prog dk-tabular">
+                    {pick({
+                      'zh-TW': `攻略進度 STAGE ${highestStageReached} / 5`,
+                      en: `PROGRESS · STAGE ${highestStageReached} / 5`,
+                      ja: `進行度 STAGE ${highestStageReached} / 5`,
+                    })}
+                  </span>
+                </div>
               </div>
             </div>
-          </div>
-        </section>
 
-        {/* Step 1 — Difficulty Selector */}
-        <section className="dk-ornate-card dk-step-card">
-          <div className="dk-step-header">
-            <h2 className="dk-step-title">
-              <span className="dk-step-num">1</span>
-              <span>
-                {pick({
-                  'zh-TW': '選擇難度 · SELECT DIFFICULTY',
-                  en: 'STEP 1 · SELECT DIFFICULTY',
-                  ja: 'STEP 1 · 難易度選択',
-                })}
-              </span>
-            </h2>
-            <span className="dk-step-hint">
-              {pick({
-                'zh-TW': '共 5 關卡 · 全難度皆可破關拯救公主',
-                en: '5 Stages · All difficulties reach the True Ending',
-                ja: '全5ステージ・全難易度で姫救出エンディング到達可能',
-              })}
-            </span>
-          </div>
-
-          <div className="dk-diff-grid">
-            {DIFFICULTY_ORDER.map((diffId) => {
-              const card = DIFFICULTIES[diffId];
-              const selected = difficulty === card.id;
-              const clears = save.clears[card.id] ?? 0;
-              const hiScore = save.hiScores[card.id] ?? 0;
-              return (
-                <button
-                  key={card.id}
-                  type="button"
-                  className={`dk-diff-card ${
-                    selected ? 'dk-diff-card--selected' : ''
-                  }`}
-                  style={
-                    {
-                      '--dk-diff-color': card.accentColor,
-                    } as React.CSSProperties
-                  }
-                  onClick={handleClick(() => onSelectDifficulty(card.id))}
-                >
-                  <div className="dk-diff-card__top">
-                    <span className="dk-diff-card__name">
-                      {pick(card.name)}
+            {/* Classic Vertical Touhou Menu Column */}
+            <nav className="dk-touhou-nav" aria-label="Main Menu">
+              {menuItems.map((item, idx) => {
+                const isActive = menuIndex === idx;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`dk-touhou-menu-item ${
+                      isActive ? 'dk-touhou-menu-item--active' : ''
+                    }`}
+                    onMouseEnter={() => {
+                      if (menuIndex !== idx) {
+                        setMenuIndex(idx);
+                      }
+                    }}
+                    onFocus={() => setMenuIndex(idx)}
+                    onClick={() => activateMenuItem(item.id)}
+                  >
+                    <span className="dk-touhou-menu-cursor" aria-hidden="true">
+                      {isActive ? '✦' : '◇'}
                     </span>
-                    {clears > 0 && (
-                      <span className="dk-diff-card__clear">
-                        ★{' '}
-                        {pick({
-                          'zh-TW': `通關×${clears}`,
-                          en: `CLR×${clears}`,
-                          ja: `CLEAR×${clears}`,
-                        })}
+                    <span className="dk-touhou-menu-body">
+                      <span className="dk-touhou-menu-label">
+                        {pick(item.label)}
                       </span>
-                    )}
-                  </div>
-                  <p className="dk-diff-card__desc">{pick(card.tagline)}</p>
-                  <div className="dk-diff-card__meta">
-                    <span>
-                      {pick({
-                        'zh-TW': '最高分',
-                        en: 'HI-SCORE',
-                        ja: 'ハイスコア',
-                      })}{' '}
-                      ({card.scoreMul}×)
+                      <span className="dk-touhou-menu-en">{item.enSub}</span>
                     </span>
-                    <span className="dk-diff-card__score dk-tabular">
-                      {formatScoreCompact(hiScore)}
+                    <span className="dk-touhou-menu-meta dk-tabular">
+                      {item.meta}
                     </span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* Step 2 — Playable AI Girl + Shot Type A / B */}
-        <section className="dk-ornate-card dk-step-card">
-          <div className="dk-step-header">
-            <h2 className="dk-step-title">
-              <span className="dk-step-num">2</span>
-              <span>
-                {pick({
-                  'zh-TW': '選擇出擊少女與裝備型態 · CHARACTER & SHOT TYPE',
-                  en: 'STEP 2 · SELECT AI HEROINE & SHOT TYPE',
-                  ja: 'STEP 2 · 自機キャラクター＆装備選択',
-                })}
-              </span>
-            </h2>
-            <span className="dk-step-hint">
-              {pick({
-                'zh-TW': '每位少女均具備 A / B 兩套專屬彈幕與符卡',
-                en: 'Each heroine commands 2 distinct Shot Types & Spell Bombs',
-                ja: '各ヒロインに2種類のショット装備とボムスペルを搭載',
+                  </button>
+                );
               })}
-            </span>
-          </div>
+            </nav>
 
-          <div className="dk-roster-layout">
-            {/* Playable AI Girl Cards */}
-            <div className="dk-char-grid">
+            <div className="dk-touhou-hint">
+              <span className="dk-kbd">↑ ↓</span>
+              <span>{pick({ 'zh-TW': '移動游標', en: 'Select', ja: '選択' })}</span>
+              <span className="dk-kbd">Z / Enter</span>
+              <span>{pick({ 'zh-TW': '決定', en: 'Confirm', ja: '決定' })}</span>
+            </div>
+          </div>
+        </main>
+      )}
+
+      {/* ===================================================================
+          STEP 1 (& backdrop for STEP 2): Full-Screen Character Select
+         =================================================================== */}
+      {(flowStep === 'select_char' || flowStep === 'select_shot') && (
+        <section
+          className="dk-flow-screen"
+          aria-label="Character Select"
+          aria-hidden={flowStep === 'select_shot'}
+        >
+          <div className="dk-flow-container">
+            <div className="dk-flow-header">
+              <button
+                type="button"
+                className="dk-btn dk-flow-back"
+                onClick={() => {
+                  onUiClick?.();
+                  setFlowStep('menu');
+                }}
+              >
+                ←{' '}
+                {pick({
+                  'zh-TW': '返回標題 (Esc)',
+                  en: 'Back to Title (Esc)',
+                  ja: 'タイトルへ戻る (Esc)',
+                })}
+              </button>
+
+              <div className="dk-flow-steps">
+                <span className="dk-flow-crumb dk-flow-crumb--active">
+                  01 {pick({ 'zh-TW': '選擇角色', en: 'CHARACTER', ja: 'キャラ選択' })}
+                </span>
+                <span className="dk-flow-sep">›</span>
+                <span
+                  className={`dk-flow-crumb ${
+                    flowStep === 'select_shot' ? 'dk-flow-crumb--active' : ''
+                  }`}
+                >
+                  02 {pick({ 'zh-TW': '裝備型態', en: 'SHOT TYPE', ja: '装備選択' })}
+                </span>
+                <span className="dk-flow-sep">›</span>
+                <span className="dk-flow-crumb">
+                  03 {pick({ 'zh-TW': '選擇難度', en: 'DIFFICULTY', ja: '難易度' })}
+                </span>
+              </div>
+            </div>
+
+            <div className="dk-flow-title-block">
+              <h2 className="dk-flow-title">
+                {pick({
+                  'zh-TW': 'STEP 1 · 選擇出擊少女',
+                  en: 'STEP 1 · SELECT YOUR HEROINE',
+                  ja: 'STEP 1 · 出撃キャラクター選択',
+                })}
+              </h2>
+              <p className="dk-flow-sub">
+                {pick({
+                  'zh-TW':
+                    '點擊角色展開專屬裝備型態選單（A / B 兩套獨立彈幕與符卡炸彈）。',
+                  en: 'Choose a Cyber Pantheon heroine to open her Shot Type A / B loadout drawer.',
+                  ja: 'ヒロインを選ぶと、専用の装備タイプ（Type A / B）選択ドロワーが開きます。',
+                })}
+              </p>
+            </div>
+
+            <div className="dk-char-stage-grid">
               {characters.map((char) => {
-                const selected = char.id === activeChar.id;
+                const isSelected = char.id === characterId;
+                const avgSpeed = Math.round(
+                  (char.shots.A.unfocusedSpeed + char.shots.B.unfocusedSpeed) / 2,
+                );
+                const avgFocus = Math.round(
+                  (char.shots.A.focusedSpeed + char.shots.B.focusedSpeed) / 2,
+                );
+                const maxBomb = Math.max(
+                  char.shots.A.bombDurationSec,
+                  char.shots.B.bombDurationSec,
+                );
+
                 return (
                   <button
                     key={char.id}
                     type="button"
-                    className={`dk-char-card ${
-                      selected ? 'dk-char-card--selected' : ''
+                    className={`dk-char-hero-card ${
+                      isSelected ? 'dk-char-hero-card--selected' : ''
                     }`}
                     style={
                       {
                         '--char-primary': char.primaryColor,
+                        '--char-secondary': char.secondaryColor,
                       } as React.CSSProperties
                     }
-                    onClick={handleClick(() => onSelectCharacter(char.id))}
+                    onMouseEnter={() => {
+                      if (flowStep === 'select_char' && characterId !== char.id) {
+                        onSelectCharacter(char.id);
+                      }
+                    }}
+                    onClick={() => handlePickCharacter(char.id)}
                   >
-                    <div className="dk-char-card__portrait-box">
+                    <div className="dk-char-hero-card__portrait-wrap">
                       <img
-                        className="dk-char-card__portrait"
+                        className="dk-char-hero-card__portrait"
                         src={char.portraitUrl}
                         alt={pick(char.name)}
                         draggable={false}
                       />
                     </div>
-                    <div className="dk-char-card__name">{pick(char.name)}</div>
-                    <div className="dk-char-card__epithet">
-                      {pick(char.epithet)}
+
+                    <div className="dk-char-hero-card__info">
+                      <div className="dk-char-hero-card__epithet">
+                        ✦ {pick(char.epithet)}
+                      </div>
+                      <h3 className="dk-char-hero-card__name">
+                        {pick(char.name)}
+                      </h3>
+
+                      <div className="dk-char-stats">
+                        <div className="dk-char-stat-row">
+                          <span>
+                            {pick({
+                              'zh-TW': '機動力',
+                              en: 'SPEED',
+                              ja: '移動速度',
+                            })}
+                          </span>
+                          <div className="dk-stat-bar">
+                            <div
+                              className="dk-stat-bar__fill"
+                              style={{
+                                width: `${getStatPercent(avgSpeed, 230, 305)}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="dk-char-stat-row">
+                          <span>
+                            {pick({
+                              'zh-TW': '低速微操',
+                              en: 'FOCUS',
+                              ja: '精密低速',
+                            })}
+                          </span>
+                          <div className="dk-stat-bar">
+                            <div
+                              className="dk-stat-bar__fill"
+                              style={{
+                                width: `${getStatPercent(
+                                  240 - avgFocus,
+                                  95,
+                                  145,
+                                )}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="dk-char-stat-row">
+                          <span>
+                            {pick({
+                              'zh-TW': '符卡持續',
+                              en: 'SPELL',
+                              ja: 'ボム持続',
+                            })}
+                          </span>
+                          <div className="dk-stat-bar">
+                            <div
+                              className="dk-stat-bar__fill"
+                              style={{
+                                width: `${getStatPercent(maxBomb, 2.7, 3.6)}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="dk-char-hero-card__loadouts">
+                        <span>A: {pick(char.shots.A.name)}</span>
+                        <span>B: {pick(char.shots.B.name)}</span>
+                      </div>
+
+                      <div className="dk-char-hero-card__cta">
+                        {pick({
+                          'zh-TW': '選擇此少女 →',
+                          en: 'SELECT HEROINE →',
+                          ja: 'このキャラを選択 →',
+                        })}
+                      </div>
                     </div>
                   </button>
                 );
               })}
             </div>
+          </div>
+        </section>
+      )}
 
-            {/* Shot Type A / B Toggle Cards */}
-            <div className="dk-shot-panel">
-              {(['A', 'B'] as ShotTypeId[]).map((st) => {
-                const profile = activeChar.shots[st];
-                const selected = shotType === st;
+      {/* ===================================================================
+          STEP 2: Dark Dim Overlay + Sleek Bottom Drawer for Shot Type A / B
+         =================================================================== */}
+      {flowStep === 'select_shot' && (
+        <div
+          className="dk-shot-dim-overlay"
+          onClick={() => {
+            onUiClick?.();
+            setFlowStep('select_char');
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Select Shot Type"
+        >
+          <div
+            className="dk-shot-drawer"
+            style={
+              {
+                '--char-primary': activeChar.primaryColor,
+              } as React.CSSProperties
+            }
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="dk-shot-drawer__inner">
+              <div className="dk-shot-drawer__header">
+                <div className="dk-shot-drawer__actor">
+                  <div className="dk-shot-drawer__avatar">
+                    <img
+                      src={activeChar.portraitUrl}
+                      alt={pick(activeChar.name)}
+                      draggable={false}
+                    />
+                  </div>
+                  <div>
+                    <div className="dk-shot-drawer__kicker">
+                      STEP 2 ·{' '}
+                      {pick({
+                        'zh-TW': '選擇裝備型態 · SHOT TYPE',
+                        en: 'SELECT SHOT TYPE',
+                        ja: '装備タイプ選択',
+                      })}
+                    </div>
+                    <h3 className="dk-shot-drawer__title">
+                      {pick(activeChar.name)}{' '}
+                      <span className="dk-shot-drawer__epithet">
+                        — {pick(activeChar.epithet)}
+                      </span>
+                    </h3>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  className="dk-btn"
+                  onClick={() => {
+                    onUiClick?.();
+                    setFlowStep('select_char');
+                  }}
+                >
+                  ←{' '}
+                  {pick({
+                    'zh-TW': '重選角色 (Esc)',
+                    en: 'Change Heroine (Esc)',
+                    ja: 'キャラ選択へ戻る (Esc)',
+                  })}
+                </button>
+              </div>
+
+              <div className="dk-shot-drawer__grid">
+                {(['A', 'B'] as ShotTypeId[]).map((st) => {
+                  const profile = activeChar.shots[st];
+                  const selected = shotType === st;
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      className={`dk-drawer-shot-card ${
+                        selected ? 'dk-drawer-shot-card--selected' : ''
+                      }`}
+                      style={
+                        {
+                          '--shot-accent': profile.accentColor,
+                        } as React.CSSProperties
+                      }
+                      onMouseEnter={() => {
+                        if (shotType !== st) onSelectShotType(st);
+                      }}
+                      onClick={() => handlePickShot(st)}
+                    >
+                      <div className="dk-drawer-shot-card__top">
+                        <span className="dk-shot-badge">TYPE {st}</span>
+                        <span className="dk-drawer-shot-card__name">
+                          {pick(profile.name)}
+                        </span>
+                        <span className="dk-drawer-shot-card__arrow">
+                          {pick({
+                            'zh-TW': '下一步 →',
+                            en: 'NEXT →',
+                            ja: '次へ →',
+                          })}
+                        </span>
+                      </div>
+
+                      <p className="dk-drawer-shot-card__summary">
+                        {pick(profile.summary)}
+                      </p>
+
+                      <div className="dk-shot-rows">
+                        <div className="dk-shot-row">
+                          <span className="dk-shot-row__label">
+                            {pick({
+                              'zh-TW': '高速散射：',
+                              en: 'Unfocused:',
+                              ja: '高速ショット：',
+                            })}
+                          </span>
+                          <span>{pick(profile.unfocusedDesc)}</span>
+                        </div>
+                        <div className="dk-shot-row">
+                          <span className="dk-shot-row__label">
+                            {pick({
+                              'zh-TW': '低速集中：',
+                              en: 'Focused:',
+                              ja: '低速ショット：',
+                            })}
+                          </span>
+                          <span>{pick(profile.focusedDesc)}</span>
+                        </div>
+                        <div className="dk-shot-row">
+                          <span className="dk-shot-row__label">
+                            {pick({
+                              'zh-TW': '符卡炸彈：',
+                              en: 'Spell Bomb:',
+                              ja: 'ボムスペル：',
+                            })}
+                          </span>
+                          <span className="dk-shot-row__bomb">
+                            ✦ {pick(profile.bombName)} — {pick(profile.bombSub)}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================
+          STEP 3: Difficulty Select -> Immediately Launches Game!
+         =================================================================== */}
+      {flowStep === 'select_diff' && (
+        <section className="dk-flow-screen" aria-label="Difficulty Select">
+          <div className="dk-flow-container">
+            <div className="dk-flow-header">
+              <button
+                type="button"
+                className="dk-btn dk-flow-back"
+                onClick={() => {
+                  onUiClick?.();
+                  setFlowStep('select_shot');
+                }}
+              >
+                ←{' '}
+                {pick({
+                  'zh-TW': '重選裝備 (Esc)',
+                  en: 'Back to Shot Type (Esc)',
+                  ja: '装備選択へ戻る (Esc)',
+                })}
+              </button>
+
+              <div className="dk-flow-steps">
+                <span className="dk-flow-crumb dk-flow-crumb--done">
+                  ✓ {pick(activeChar.name)}
+                </span>
+                <span className="dk-flow-sep">›</span>
+                <span className="dk-flow-crumb dk-flow-crumb--done">
+                  ✓ TYPE {shotType} · {pick(activeChar.shots[shotType].name)}
+                </span>
+                <span className="dk-flow-sep">›</span>
+                <span className="dk-flow-crumb dk-flow-crumb--active">
+                  03 {pick({ 'zh-TW': '選擇難度並出擊', en: 'DIFFICULTY', ja: '難易度選択' })}
+                </span>
+              </div>
+            </div>
+
+            <div className="dk-flow-title-block">
+              <h2 className="dk-flow-title">
+                {pick({
+                  'zh-TW': 'STEP 3 · 選擇難度 — 點擊立即出擊！',
+                  en: 'STEP 3 · SELECT DIFFICULTY TO SORTIE!',
+                  ja: 'STEP 3 · 難易度選択 — クリックで即出撃！',
+                })}
+              </h2>
+              <p className="dk-flow-sub">
+                {pick({
+                  'zh-TW':
+                    '全 5 關卡皆可破關拯救 DeepSeek 公主，更高難度享有更華麗的彈幕與分數倍率加成！',
+                  en: 'All 4 difficulties play through all 5 stages to rescue Princess DeepSeek — higher ranks multiply your score!',
+                  ja: '全難易度で全5ステージ完走・姫救出が可能！高難易度ほど弾幕とスコア倍率が跳ね上がります。',
+                })}
+              </p>
+            </div>
+
+            <div className="dk-diff-stage-grid">
+              {DIFFICULTY_ORDER.map((diffId) => {
+                const card = DIFFICULTIES[diffId];
+                const selected = difficulty === card.id;
+                const clears = save.clears[card.id] ?? 0;
+                const hiScore = save.hiScores[card.id] ?? 0;
+
                 return (
                   <button
-                    key={st}
+                    key={card.id}
                     type="button"
-                    className={`dk-shot-card ${
-                      selected ? 'dk-shot-card--selected' : ''
+                    className={`dk-diff-hero-card ${
+                      selected ? 'dk-diff-hero-card--selected' : ''
                     }`}
                     style={
                       {
-                        '--shot-accent': profile.accentColor,
+                        '--dk-diff-color': card.accentColor,
                       } as React.CSSProperties
                     }
-                    onClick={handleClick(() => onSelectShotType(st))}
+                    onMouseEnter={() => {
+                      if (difficulty !== card.id) onSelectDifficulty(card.id);
+                    }}
+                    onClick={() => handlePickDifficultyAndLaunch(card.id)}
                   >
-                    <div className="dk-shot-card__head">
-                      <span className="dk-shot-badge">TYPE {st}</span>
-                      <span className="dk-shot-card__name">
-                        {pick(profile.name)}
+                    <div className="dk-diff-hero-card__top">
+                      <span className="dk-diff-hero-card__name">
+                        {pick(card.name)}
+                      </span>
+                      <span className="dk-diff-hero-card__mul dk-tabular">
+                        {card.scoreMul}× SCORE
                       </span>
                     </div>
 
-                    <div className="dk-shot-rows">
-                      <div className="dk-shot-row">
-                        <span className="dk-shot-row__label">
+                    <div className="dk-diff-hero-card__tagline">
+                      {pick(card.tagline)}
+                    </div>
+                    <p className="dk-diff-hero-card__desc">
+                      {pick(card.description)}
+                    </p>
+
+                    <div className="dk-diff-hero-card__footer">
+                      <div className="dk-diff-hero-card__hi">
+                        <span>HI-SCORE</span>
+                        <strong className="dk-tabular">
+                          {formatScoreCompact(hiScore)}
+                        </strong>
+                      </div>
+                      {clears > 0 ? (
+                        <span className="dk-diff-card__clear">
+                          ★ CLR×{clears}
+                        </span>
+                      ) : (
+                        <span className="dk-diff-hero-card__launch">
+                          ✦{' '}
                           {pick({
-                            'zh-TW': '高速散射：',
-                            en: 'Unfocused:',
-                            ja: '高速ショット：',
+                            'zh-TW': '立即出擊',
+                            en: 'SORTIE',
+                            ja: '出撃！',
                           })}
                         </span>
-                        <span>{pick(profile.unfocusedDesc)}</span>
-                      </div>
-                      <div className="dk-shot-row">
-                        <span className="dk-shot-row__label">
-                          {pick({
-                            'zh-TW': '低速集中：',
-                            en: 'Focused:',
-                            ja: '低速ショット：',
-                          })}
-                        </span>
-                        <span>{pick(profile.focusedDesc)}</span>
-                      </div>
-                      <div className="dk-shot-row">
-                        <span className="dk-shot-row__label">
-                          {pick({
-                            'zh-TW': '符卡炸彈：',
-                            en: 'Spell Bomb:',
-                            ja: 'ボムスペル：',
-                          })}
-                        </span>
-                        <span className="dk-shot-row__bomb">
-                          ✦ {pick(profile.bombName)}
-                        </span>
-                      </div>
+                      )}
                     </div>
                   </button>
                 );
@@ -390,81 +1022,65 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
             </div>
           </div>
         </section>
+      )}
 
-        {/* Bottom Settings Strip & Primary Sortie CTA */}
-        <section className="dk-ornate-card dk-launch-bar">
-          <div className="dk-toggles-strip">
-            <button
-              type="button"
-              className={`dk-toggle-chip ${
-                save.settings.autoFire ? 'dk-toggle-chip--on' : ''
-              }`}
-              onClick={handleClick(onToggleAutoFire)}
-            >
-              <span>{save.settings.autoFire ? '✦' : '○'}</span>
-              <span>
-                {pick({
-                  'zh-TW': save.settings.autoFire
-                    ? '自動射擊：開啟'
-                    : '自動射擊：關閉',
-                  en: save.settings.autoFire
-                    ? 'Auto-Fire: ON'
-                    : 'Auto-Fire: OFF',
-                  ja: save.settings.autoFire
-                    ? '自動射撃：ON'
-                    : '自動射撃：OFF',
-                })}
-              </span>
-            </button>
+      {/* ===================================================================
+          Progress-Unlocked Modals (Practice / Replay / Music Room / Options)
+         =================================================================== */}
+      {activeModal === 'practice' && (
+        <PracticeModal
+          characters={characters}
+          highestStageReached={highestStageReached}
+          initialCharacterId={characterId}
+          initialShotType={shotType}
+          initialDifficulty={difficulty}
+          onLaunchPractice={(cfg) => {
+            setActiveModal(null);
+            onStartPractice(cfg);
+          }}
+          onClose={() => setActiveModal(null)}
+          onUiClick={onUiClick}
+        />
+      )}
 
-            <button
-              type="button"
-              className={`dk-toggle-chip ${
-                !save.settings.muted ? 'dk-toggle-chip--on' : ''
-              }`}
-              onClick={handleClick(onToggleSfxMute)}
-            >
-              <span>{save.settings.muted ? '🔇' : '🔊'}</span>
-              <span>
-                {pick({
-                  'zh-TW': save.settings.muted ? 'SFX 靜音' : 'SFX 開啟',
-                  en: save.settings.muted ? 'SFX Muted' : 'SFX ON',
-                  ja: save.settings.muted ? '効果音 ミュート' : '効果音 ON',
-                })}
-              </span>
-            </button>
+      {activeModal === 'replay' && (
+        <ReplayModal
+          replays={replays}
+          onWatchReplay={(rec) => {
+            setActiveModal(null);
+            onStartReplay(rec);
+          }}
+          onDeleteReplay={onDeleteReplay}
+          onClose={() => setActiveModal(null)}
+          onUiClick={onUiClick}
+        />
+      )}
 
-            <button
-              type="button"
-              className={`dk-toggle-chip ${
-                !save.settings.bgmMuted ? 'dk-toggle-chip--on' : ''
-              }`}
-              onClick={handleClick(onToggleBgmMute)}
-            >
-              <span>{save.settings.bgmMuted ? '🔕' : '♪'}</span>
-              <span>
-                {pick({
-                  'zh-TW': save.settings.bgmMuted ? 'BGM 靜音' : 'BGM 開啟',
-                  en: save.settings.bgmMuted ? 'BGM Muted' : 'BGM ON',
-                  ja: save.settings.bgmMuted ? 'BGM ミュート' : 'BGM ON',
-                })}
-              </span>
-            </button>
-          </div>
+      {activeModal === 'music' && (
+        <MusicRoomModal
+          highestStageReached={highestStageReached}
+          highestStageCleared={highestStageCleared}
+          bgmMuted={save.settings.bgmMuted}
+          bgmVolume={save.settings.bgmVolume}
+          onToggleBgmMute={() =>
+            onUpdateSettings({ bgmMuted: !save.settings.bgmMuted })
+          }
+          onChangeBgmVolume={(vol) => onUpdateSettings({ bgmVolume: vol })}
+          onClose={() => setActiveModal(null)}
+          onUiClick={onUiClick}
+        />
+      )}
 
-          <button
-            type="button"
-            className="dk-btn dk-btn--primary dk-sortie-btn"
-            onClick={handleClick(onStartGame)}
-          >
-            {pick({
-              'zh-TW': '✦ 出擊！拯救公主',
-              en: '✦ SORTIE! RESCUE PRINCESS',
-              ja: '✦ 出撃！姫を救え！',
-            })}
-          </button>
-        </section>
-      </main>
+      {activeModal === 'options' && (
+        <OptionsModal
+          settings={save.settings}
+          cloudConnected={cloudConnected}
+          onUpdateSettings={onUpdateSettings}
+          onOpenCloudModal={onOpenCloudModal}
+          onClose={() => setActiveModal(null)}
+          onUiClick={onUiClick}
+        />
+      )}
     </div>
   );
 };

@@ -2004,3 +2004,1454 @@ input:focus-visible {
     height: 116px;
   }
 }
+
+/* ==========================================================================
+   Touhou Project Layered Title Menu & Step-by-Step Start Flow (v3)
+   ZERO backdrop-filter for 60 FPS WebGPU/WebGL compositor hygiene!
+   ========================================================================== */
+
+.dk-btn--sm {
+  padding: 5px 11px;
+  font-size: 0.76rem;
+}
+
+.dk-btn--saved {
+  border-color: rgba(110, 231, 183, 0.75);
+  background: rgba(16, 68, 52, 0.78);
+  color: #d1fae5;
+  opacity: 1 !important;
+}
+
+/* Full-Bleed Title Backdrop */
+.dk-touhou-shell {
+  position: relative;
+  min-height: 100vh;
+  width: 100%;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  background-color: #080614;
+}
+
+.dk-touhou-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 68% 60% at 72% 42%, rgba(92, 56, 152, 0.32), transparent 70%),
+    linear-gradient(125deg, #06040f 0%, #100b24 62%, #180f2e 100%);
+}
+
+.dk-touhou-bg__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 68% center;
+  display: block;
+}
+
+.dk-touhou-bg__scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(6, 4, 15, 0.92) 0%,
+      rgba(7, 5, 18, 0.78) 28%,
+      rgba(8, 5, 20, 0.28) 54%,
+      rgba(8, 5, 20, 0.08) 100%
+    ),
+    linear-gradient(180deg, rgba(6, 4, 14, 0.44) 0%, transparent 22%, transparent 82%, rgba(6, 4, 14, 0.6) 100%);
+}
+
+/* Top-Right Compact Utility Cluster */
+.dk-touhou-topbar {
+  position: fixed;
+  top: 18px;
+  right: 22px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dk-cloud-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: var(--dk-radius-pill);
+  border: 1px solid rgba(125, 211, 252, 0.42);
+  background: rgba(12, 16, 36, 0.88);
+  color: #e0f2fe;
+  font-size: 0.76rem;
+  font-weight: 700;
+  transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+}
+
+.dk-cloud-badge:hover {
+  border-color: var(--dk-sky);
+  box-shadow: 0 0 16px rgba(125, 211, 252, 0.3);
+  transform: translateY(-1px);
+}
+
+.dk-cloud-badge--connected {
+  border-color: rgba(110, 231, 183, 0.6);
+}
+
+.dk-cloud-badge__icon {
+  font-size: 0.92rem;
+  line-height: 1;
+}
+
+/* Step 0: Left-Aligned Classic Touhou Vertical Menu */
+.dk-touhou-main {
+  position: relative;
+  z-index: 2;
+  min-height: 100vh;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  padding: 72px 24px 42px clamp(26px, 6vw, 88px);
+}
+
+.dk-touhou-left-col {
+  width: min(440px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+}
+
+.dk-touhou-crest {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dk-touhou-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--dk-gold);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+}
+
+.dk-touhou-title {
+  margin: 0;
+  font-family: var(--dk-font-display);
+  font-size: clamp(2.35rem, 4.4vw, 3.55rem);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: 0.04em;
+  background: linear-gradient(180deg, #fff9e6 0%, #f3d286 55%, #c7933e 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.dk-touhou-subtitle {
+  font-family: var(--dk-font-display);
+  font-size: clamp(1rem, 1.55vw, 1.24rem);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #fecdd3;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.92), 0 0 16px rgba(251, 113, 133, 0.42);
+}
+
+.dk-touhou-princess-pill {
+  margin-top: 8px;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 14px 5px 6px;
+  border-radius: var(--dk-radius-pill);
+  border: 1px solid rgba(125, 211, 252, 0.42);
+  background: rgba(12, 14, 34, 0.86);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+}
+
+.dk-touhou-princess-pill img {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: top center;
+  border: 1.5px solid rgba(125, 211, 252, 0.72);
+}
+
+.dk-touhou-princess-pill__text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.dk-touhou-princess-pill__label {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #e0f2fe;
+}
+
+.dk-touhou-princess-pill__prog {
+  font-family: var(--dk-font-mono);
+  font-size: 0.66rem;
+  color: var(--dk-gold);
+}
+
+/* Vertical Touhou Menu List */
+.dk-touhou-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.dk-touhou-menu-item {
+  position: relative;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(226, 194, 125, 0.14);
+  border-left: 3px solid transparent;
+  background: linear-gradient(90deg, rgba(16, 11, 32, 0.72), rgba(12, 8, 26, 0.34));
+  text-align: left;
+  transition: transform 150ms ease, border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
+}
+
+.dk-touhou-menu-item:hover,
+.dk-touhou-menu-item--active {
+  transform: translateX(10px);
+  border-color: rgba(250, 227, 170, 0.55);
+  border-left: 4px solid #fb7185;
+  background: linear-gradient(
+    90deg,
+    rgba(96, 22, 46, 0.76) 0%,
+    rgba(44, 24, 72, 0.84) 55%,
+    rgba(16, 11, 32, 0.45) 100%
+  );
+  box-shadow:
+    0 0 24px rgba(251, 113, 133, 0.25),
+    0 8px 22px rgba(4, 2, 12, 0.65);
+}
+
+.dk-touhou-menu-cursor {
+  font-size: 1rem;
+  color: rgba(226, 194, 125, 0.48);
+  text-align: center;
+  transition: color 150ms ease, transform 150ms ease;
+}
+
+.dk-touhou-menu-item--active .dk-touhou-menu-cursor {
+  color: var(--dk-gold-bright);
+  text-shadow: 0 0 12px rgba(250, 227, 170, 0.9), 0 0 18px rgba(251, 113, 133, 0.8);
+  transform: scale(1.22);
+}
+
+.dk-touhou-menu-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dk-touhou-menu-label {
+  font-family: var(--dk-font-display);
+  font-size: 1.38rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: rgba(247, 240, 228, 0.84);
+  letter-spacing: 0.04em;
+  transition: color 150ms ease;
+}
+
+.dk-touhou-menu-item--active .dk-touhou-menu-label {
+  color: #fff7df;
+  text-shadow: 0 0 16px rgba(250, 227, 170, 0.55), 0 2px 6px rgba(0, 0, 0, 0.9);
+}
+
+.dk-touhou-menu-en {
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: rgba(226, 194, 125, 0.55);
+}
+
+.dk-touhou-menu-item--active .dk-touhou-menu-en {
+  color: #fda4af;
+}
+
+.dk-touhou-menu-meta {
+  font-family: var(--dk-font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: var(--dk-radius-pill);
+  border: 1px solid rgba(226, 194, 125, 0.22);
+  background: rgba(10, 7, 24, 0.72);
+  color: var(--dk-parchment-muted);
+  white-space: nowrap;
+}
+
+.dk-touhou-menu-item--active .dk-touhou-menu-meta {
+  border-color: rgba(250, 227, 170, 0.52);
+  color: var(--dk-gold-bright);
+}
+
+.dk-touhou-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.74rem;
+  color: var(--dk-parchment-dim);
+}
+
+/* ==========================================================================
+   Step-by-Step Flow Screens (Step 1 Character Select & Step 3 Difficulty)
+   ========================================================================== */
+
+.dk-flow-screen {
+  position: relative;
+  z-index: 5;
+  min-height: 100vh;
+  width: 100%;
+  padding: 72px 24px 36px;
+  background: linear-gradient(165deg, rgba(7, 5, 18, 0.88), rgba(14, 9, 32, 0.84));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.dk-flow-container {
+  width: 100%;
+  max-width: 1180px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.dk-flow-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.dk-flow-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: var(--dk-radius-pill);
+  border: 1px solid var(--dk-gold-border);
+  background: rgba(14, 10, 30, 0.9);
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  flex-wrap: wrap;
+}
+
+.dk-flow-crumb {
+  color: var(--dk-parchment-dim);
+}
+
+.dk-flow-crumb--active {
+  color: var(--dk-gold-bright);
+}
+
+.dk-flow-crumb--done {
+  color: var(--dk-emerald);
+}
+
+.dk-flow-sep {
+  color: rgba(255, 255, 255, 0.25);
+}
+
+.dk-flow-title-block {
+  text-align: center;
+}
+
+.dk-flow-title {
+  margin: 0;
+  font-family: var(--dk-font-display);
+  font-size: clamp(1.65rem, 2.8vw, 2.35rem);
+  font-weight: 700;
+  color: var(--dk-gold-bright);
+  text-shadow: 0 2px 18px rgba(226, 194, 125, 0.32);
+}
+
+.dk-flow-sub {
+  margin: 6px auto 0;
+  max-width: 64ch;
+  font-size: 0.9rem;
+  color: var(--dk-parchment-muted);
+}
+
+/* Step 1: Large Anime Character Select Grid */
+.dk-char-stage-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.dk-char-hero-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  border-radius: var(--dk-radius-lg);
+  border: 1.5px solid rgba(226, 194, 125, 0.28);
+  background:
+    radial-gradient(circle at 50% 24%, color-mix(in srgb, var(--char-primary, #c084fc) 22%, transparent), transparent 62%),
+    linear-gradient(175deg, rgba(24, 16, 48, 0.94), rgba(10, 7, 24, 0.97));
+  overflow: hidden;
+  transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.dk-char-hero-card:hover,
+.dk-char-hero-card--selected {
+  transform: translateY(-6px);
+  border-color: var(--char-primary, var(--dk-gold-bright));
+  box-shadow:
+    0 0 34px color-mix(in srgb, var(--char-primary, #c084fc) 36%, transparent),
+    0 18px 40px rgba(4, 2, 12, 0.78);
+}
+
+.dk-char-hero-card__portrait-wrap {
+  height: 278px;
+  padding: 14px 12px 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background:
+    radial-gradient(circle at 50% 60%, color-mix(in srgb, var(--char-primary, #c084fc) 20%, transparent), transparent 68%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.dk-char-hero-card__portrait {
+  max-height: 264px;
+  max-width: 100%;
+  object-fit: contain;
+  transition: transform 220ms ease;
+}
+
+.dk-char-hero-card:hover .dk-char-hero-card__portrait,
+.dk-char-hero-card--selected .dk-char-hero-card__portrait {
+  transform: scale(1.06);
+}
+
+.dk-char-hero-card__info {
+  padding: 16px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+.dk-char-hero-card__epithet {
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--char-primary, var(--dk-gold));
+}
+
+.dk-char-hero-card__name {
+  margin: 0;
+  font-family: var(--dk-font-display);
+  font-size: 1.52rem;
+  font-weight: 700;
+  color: var(--dk-parchment);
+}
+
+.dk-char-stats {
+  display: grid;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.dk-char-stat-row {
+  display: grid;
+  grid-template-columns: 68px 1fr;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--dk-parchment-muted);
+}
+
+.dk-stat-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(8, 5, 18, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.dk-stat-bar__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--char-primary, #c084fc), var(--char-secondary, #fae3aa));
+}
+
+.dk-char-hero-card__loadouts {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dk-char-hero-card__loadouts span {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(12, 8, 28, 0.85);
+  border: 1px solid rgba(226, 194, 125, 0.22);
+  color: var(--dk-parchment-muted);
+}
+
+.dk-char-hero-card__cta {
+  margin-top: auto;
+  padding-top: 10px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--dk-gold-bright);
+  text-align: right;
+}
+
+/* ==========================================================================
+   Step 2: Full-Screen Dark Dim Overlay + Sleek Bottom Drawer (Shot Type A/B)
+   ========================================================================== */
+
+.dk-shot-dim-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(4, 3, 12, 0.82);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  animation: dkFadeIn 160ms ease-out forwards;
+}
+
+@keyframes dkFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.dk-shot-drawer {
+  width: 100%;
+  border-top: 2px solid var(--dk-gold-border-strong);
+  background:
+    radial-gradient(ellipse 65% 120% at 50% 0%, color-mix(in srgb, var(--char-primary, #c084fc) 20%, transparent), transparent 65%),
+    linear-gradient(180deg, rgba(22, 14, 44, 0.98) 0%, rgba(10, 7, 22, 0.99) 100%);
+  box-shadow: 0 -18px 48px rgba(0, 0, 0, 0.86), 0 -2px 26px rgba(226, 194, 125, 0.22);
+  padding: 22px 24px 28px;
+  max-height: 82vh;
+  overflow-y: auto;
+  animation: dkDrawerSlideUp 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes dkDrawerSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.dk-shot-drawer__inner {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.dk-shot-drawer__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.dk-shot-drawer__actor {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.dk-shot-drawer__avatar {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: 2px solid var(--char-primary, var(--dk-gold-bright));
+  background: rgba(14, 10, 30, 0.95);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.dk-shot-drawer__avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+}
+
+.dk-shot-drawer__kicker {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: var(--dk-gold);
+}
+
+.dk-shot-drawer__title {
+  margin: 2px 0 0;
+  font-family: var(--dk-font-display);
+  font-size: 1.48rem;
+  font-weight: 700;
+  color: var(--dk-parchment);
+}
+
+.dk-shot-drawer__epithet {
+  font-size: 0.96rem;
+  color: var(--char-primary, var(--dk-gold));
+  font-weight: 600;
+}
+
+.dk-shot-drawer__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.dk-drawer-shot-card {
+  text-align: left;
+  padding: 18px 20px;
+  border-radius: var(--dk-radius-md);
+  border: 1.5px solid rgba(226, 194, 125, 0.3);
+  background: rgba(16, 11, 34, 0.92);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: transform 150ms ease, border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
+}
+
+.dk-drawer-shot-card:hover,
+.dk-drawer-shot-card--selected {
+  transform: translateY(-3px);
+  border-color: var(--shot-accent, var(--dk-gold-bright));
+  background: linear-gradient(155deg, rgba(38, 24, 72, 0.96), rgba(14, 9, 30, 0.98));
+  box-shadow: 0 0 26px color-mix(in srgb, var(--shot-accent, #e2c27d) 34%, transparent);
+}
+
+.dk-drawer-shot-card__top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dk-drawer-shot-card__name {
+  font-family: var(--dk-font-display);
+  font-size: 1.28rem;
+  font-weight: 700;
+  color: #fff6df;
+}
+
+.dk-drawer-shot-card__arrow {
+  margin-left: auto;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--shot-accent, var(--dk-gold-bright));
+}
+
+.dk-drawer-shot-card__summary {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--dk-parchment);
+}
+
+/* ==========================================================================
+   Step 3: Full-Screen Difficulty Select Cards
+   ========================================================================== */
+
+.dk-diff-stage-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.dk-diff-hero-card {
+  text-align: left;
+  padding: 20px 22px;
+  border-radius: var(--dk-radius-md);
+  border: 1.5px solid rgba(226, 194, 125, 0.28);
+  background:
+    radial-gradient(circle at 90% 18%, color-mix(in srgb, var(--dk-diff-color, #e2c27d) 20%, transparent), transparent 56%),
+    linear-gradient(155deg, rgba(22, 15, 44, 0.95), rgba(10, 7, 22, 0.98));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.dk-diff-hero-card:hover,
+.dk-diff-hero-card--selected {
+  transform: translateY(-4px);
+  border-color: var(--dk-diff-color, var(--dk-gold-bright));
+  box-shadow:
+    0 0 28px color-mix(in srgb, var(--dk-diff-color, #e2c27d) 36%, transparent),
+    0 14px 30px rgba(4, 2, 12, 0.76);
+}
+
+.dk-diff-hero-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dk-diff-hero-card__name {
+  font-family: var(--dk-font-display);
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: var(--dk-diff-color, var(--dk-gold-bright));
+  letter-spacing: 0.05em;
+}
+
+.dk-diff-hero-card__mul {
+  font-family: var(--dk-font-mono);
+  font-size: 0.76rem;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: var(--dk-radius-pill);
+  border: 1px solid color-mix(in srgb, var(--dk-diff-color, #e2c27d) 60%, transparent);
+  background: rgba(12, 8, 26, 0.85);
+  color: var(--dk-diff-color, var(--dk-gold-bright));
+}
+
+.dk-diff-hero-card__tagline {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--dk-parchment);
+}
+
+.dk-diff-hero-card__desc {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.48;
+  color: var(--dk-parchment-muted);
+}
+
+.dk-diff-hero-card__footer {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dk-diff-hero-card__hi {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.72rem;
+  color: var(--dk-parchment-dim);
+}
+
+.dk-diff-hero-card__hi strong {
+  font-family: var(--dk-font-mono);
+  font-size: 0.96rem;
+  color: var(--dk-gold-bright);
+}
+
+.dk-diff-hero-card__launch {
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--dk-diff-color, var(--dk-gold-bright));
+}
+
+/* ==========================================================================
+   Progress-Unlocked Modals (Practice, Replay, Music Room, Options)
+   ========================================================================== */
+
+.dk-modal-card--xl {
+  max-width: 680px;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.dk-modal-head__group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dk-modal-lead {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--dk-parchment-muted);
+}
+
+.dk-modal-count-pill {
+  font-family: var(--dk-font-mono);
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: var(--dk-radius-pill);
+  border: 1px solid var(--dk-gold-border);
+  background: rgba(14, 10, 32, 0.9);
+  color: var(--dk-gold-bright);
+}
+
+.dk-modal-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.dk-modal-section__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dk-gold);
+}
+
+.dk-modal-section__meta {
+  color: var(--dk-cyan);
+}
+
+/* Practice Modal */
+.dk-practice-inf-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: var(--dk-radius-pill);
+  border: 1px solid rgba(110, 231, 183, 0.65);
+  background: rgba(16, 62, 50, 0.78);
+  color: #a7f3d0;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.dk-practice-stage-list {
+  display: grid;
+  gap: 6px;
+}
+
+.dk-practice-stage-row {
+  display: grid;
+  grid-template-columns: 54px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(226, 194, 125, 0.24);
+  background: rgba(14, 10, 30, 0.85);
+  text-align: left;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.dk-practice-stage-row:hover:not(:disabled) {
+  border-color: var(--dk-gold-border-strong);
+  background: rgba(30, 20, 58, 0.94);
+}
+
+.dk-practice-stage-row--active {
+  border-color: var(--dk-gold-bright);
+  background: linear-gradient(90deg, rgba(52, 34, 92, 0.95), rgba(22, 14, 44, 0.94));
+  box-shadow: 0 0 18px rgba(226, 194, 125, 0.22);
+}
+
+.dk-practice-stage-row--locked {
+  opacity: 0.5;
+  cursor: not-allowed;
+  background: rgba(10, 7, 20, 0.65);
+}
+
+.dk-practice-stage-row__num {
+  font-family: var(--dk-font-mono);
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--dk-gold-bright);
+  padding: 4px 6px;
+  border-radius: 6px;
+  text-align: center;
+  background: rgba(226, 194, 125, 0.14);
+  border: 1px solid rgba(226, 194, 125, 0.3);
+}
+
+.dk-practice-stage-row__title {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--dk-parchment);
+}
+
+.dk-practice-stage-row__sub {
+  font-size: 0.74rem;
+  color: var(--dk-parchment-muted);
+}
+
+.dk-practice-stage-row__badge {
+  font-size: 0.92rem;
+  color: var(--dk-gold-bright);
+}
+
+.dk-practice-config-grid {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 12px;
+}
+
+.dk-compact-char-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.dk-compact-char {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 5px;
+  border-radius: 9px;
+  border: 1px solid rgba(226, 194, 125, 0.22);
+  background: rgba(14, 10, 30, 0.85);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--dk-parchment-muted);
+}
+
+.dk-compact-char img {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: top center;
+}
+
+.dk-compact-char--active {
+  border-color: var(--char-primary, var(--dk-gold-bright));
+  background: rgba(36, 24, 68, 0.95);
+  color: var(--dk-parchment);
+}
+
+.dk-compact-shot-row {
+  display: grid;
+  gap: 6px;
+}
+
+.dk-compact-shot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(226, 194, 125, 0.22);
+  background: rgba(14, 10, 30, 0.85);
+  text-align: left;
+}
+
+.dk-compact-shot--active {
+  border-color: var(--shot-accent, var(--dk-gold-bright));
+  background: rgba(36, 24, 68, 0.95);
+}
+
+.dk-compact-shot__name {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--dk-parchment);
+}
+
+.dk-compact-diff-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.dk-compact-diff {
+  padding: 8px 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(226, 194, 125, 0.24);
+  background: rgba(14, 10, 30, 0.85);
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--dk-parchment-muted);
+}
+
+.dk-compact-diff--active {
+  border-color: var(--dk-diff-color, var(--dk-gold-bright));
+  color: var(--dk-diff-color, var(--dk-gold-bright));
+  background: rgba(32, 22, 60, 0.96);
+}
+
+/* Replay Modal */
+.dk-replay-empty {
+  padding: 28px 18px;
+  border-radius: 12px;
+  border: 1px dashed rgba(226, 194, 125, 0.32);
+  background: rgba(10, 7, 24, 0.74);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.dk-replay-empty__icon {
+  font-size: 2rem;
+}
+
+.dk-replay-empty__title {
+  font-family: var(--dk-font-display);
+  font-size: 1.24rem;
+  font-weight: 700;
+  color: var(--dk-gold-bright);
+}
+
+.dk-replay-empty__desc {
+  margin: 0;
+  max-width: 50ch;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--dk-parchment-muted);
+}
+
+.dk-replay-list {
+  display: grid;
+  gap: 8px;
+  max-height: 52vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.dk-replay-row {
+  display: grid;
+  grid-template-columns: 46px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(226, 194, 125, 0.24);
+  background: rgba(14, 10, 30, 0.88);
+}
+
+.dk-replay-row__avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: 10px;
+  border: 1px solid var(--dk-gold-border);
+  overflow: hidden;
+  background: rgba(10, 6, 22, 0.9);
+}
+
+.dk-replay-row__avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+}
+
+.dk-replay-row__body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dk-replay-row__top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.dk-replay-row__char {
+  font-weight: 800;
+  font-size: 0.9rem;
+  color: var(--dk-parchment);
+}
+
+.dk-replay-chip {
+  font-family: var(--dk-font-mono);
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(226, 194, 125, 0.35);
+  background: rgba(24, 17, 48, 0.9);
+  color: var(--dk-gold-bright);
+}
+
+.dk-diff-pill--sm {
+  padding: 2px 8px;
+  font-size: 0.66rem;
+}
+
+.dk-replay-clear-pill {
+  font-size: 0.66rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: var(--dk-radius-pill);
+  border: 1px solid rgba(110, 231, 183, 0.55);
+  background: rgba(16, 62, 50, 0.72);
+  color: var(--dk-emerald);
+}
+
+.dk-replay-row__meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-family: var(--dk-font-mono);
+  font-size: 0.74rem;
+  color: var(--dk-parchment-muted);
+}
+
+.dk-replay-row__score {
+  color: var(--dk-gold-bright);
+  font-weight: 800;
+}
+
+.dk-replay-row__date {
+  color: var(--dk-parchment-dim);
+}
+
+.dk-replay-row__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Music Room Modal & Equalizer */
+.dk-ost-now-playing {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(250, 227, 170, 0.48);
+  background:
+    radial-gradient(circle at 88% 30%, rgba(167, 139, 250, 0.24), transparent 55%),
+    linear-gradient(135deg, rgba(28, 18, 56, 0.96), rgba(12, 8, 28, 0.98));
+}
+
+.dk-ost-eq {
+  width: 44px;
+  height: 36px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 2px;
+}
+
+.dk-ost-eq__bar {
+  width: 6px;
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #fae3aa 0%, #fb7185 60%, #a78bfa 100%);
+  transform-origin: bottom center;
+  animation: dkEqBounce 0.9s ease-in-out infinite alternate;
+}
+
+.dk-ost-eq__bar:nth-child(1) { animation-duration: 0.62s; }
+.dk-ost-eq__bar:nth-child(2) { animation-duration: 0.84s; animation-delay: 0.14s; }
+.dk-ost-eq__bar:nth-child(3) { animation-duration: 0.56s; animation-delay: 0.28s; }
+.dk-ost-eq__bar:nth-child(4) { animation-duration: 0.78s; animation-delay: 0.08s; }
+.dk-ost-eq__bar:nth-child(5) { animation-duration: 0.68s; animation-delay: 0.22s; }
+
+.dk-ost-eq--paused .dk-ost-eq__bar {
+  animation-play-state: paused;
+  transform: scaleY(0.2);
+}
+
+@keyframes dkEqBounce {
+  0% { transform: scaleY(0.22); }
+  50% { transform: scaleY(0.95); }
+  100% { transform: scaleY(0.38); }
+}
+
+.dk-ost-now-playing__info {
+  min-width: 0;
+  flex: 1;
+}
+
+.dk-ost-now-playing__kicker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--dk-font-mono);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--dk-cyan);
+}
+
+.dk-ost-now-playing__title {
+  margin-top: 3px;
+  font-family: var(--dk-font-display);
+  font-size: 1.24rem;
+  font-weight: 700;
+  color: var(--dk-gold-bright);
+}
+
+.dk-ost-now-playing__note {
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+  line-height: 1.42;
+  color: var(--dk-parchment-muted);
+}
+
+.dk-ost-list {
+  display: grid;
+  gap: 7px;
+}
+
+.dk-ost-row {
+  display: grid;
+  grid-template-columns: 36px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  border: 1px solid rgba(226, 194, 125, 0.22);
+  background: rgba(14, 10, 30, 0.86);
+  text-align: left;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.dk-ost-row:hover:not(:disabled) {
+  border-color: var(--dk-gold-border-strong);
+  background: rgba(30, 20, 58, 0.94);
+}
+
+.dk-ost-row--active {
+  border-color: var(--dk-gold-bright);
+  background: linear-gradient(90deg, rgba(64, 24, 62, 0.88), rgba(22, 14, 46, 0.94));
+  box-shadow: 0 0 18px rgba(251, 113, 133, 0.22);
+}
+
+.dk-ost-row--locked {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dk-ost-row__num {
+  font-family: var(--dk-font-mono);
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--dk-gold);
+  text-align: center;
+}
+
+.dk-ost-row__title {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--dk-parchment);
+}
+
+.dk-ost-row--active .dk-ost-row__title {
+  color: var(--dk-gold-bright);
+}
+
+.dk-ost-row__sub {
+  font-size: 0.73rem;
+  color: var(--dk-parchment-muted);
+}
+
+.dk-ost-row__state {
+  font-family: var(--dk-font-mono);
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--dk-cyan);
+  white-space: nowrap;
+}
+
+.dk-ost-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+.dk-ost-vol {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 220px;
+}
+
+.dk-ost-vol__num {
+  font-family: var(--dk-font-mono);
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--dk-gold-bright);
+  min-width: 38px;
+  text-align: right;
+}
+
+/* Options Modal */
+.dk-opt-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(12, 8, 28, 0.8);
+  border: 1px solid rgba(226, 194, 125, 0.2);
+}
+
+.dk-opt-block__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dk-opt-label {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--dk-parchment);
+}
+
+.dk-opt-inline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dk-opt-val {
+  font-family: var(--dk-font-mono);
+  font-size: 0.82rem;
+  color: var(--dk-gold-bright);
+}
+
+.dk-cloud-wide-btn {
+  width: 100%;
+  border-color: rgba(125, 211, 252, 0.5);
+  background: linear-gradient(135deg, rgba(20, 36, 66, 0.9), rgba(26, 16, 54, 0.9));
+  color: #e0f2fe;
+}
+
+/* ==========================================================================
+   ArcadeHud Mode Pills & Practice Infinite Lives
+   ========================================================================== */
+
+.dk-hud-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.dk-mode-pill {
+  padding: 4px 10px;
+  border-radius: var(--dk-radius-pill);
+  font-family: var(--dk-font-mono);
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.dk-mode-pill--replay {
+  border: 1px solid rgba(251, 113, 133, 0.8);
+  background: rgba(92, 16, 40, 0.88);
+  color: #fecdd3;
+  box-shadow: 0 0 14px rgba(251, 113, 133, 0.35);
+}
+
+.dk-mode-pill--practice {
+  border: 1px solid rgba(110, 231, 183, 0.75);
+  background: rgba(14, 58, 48, 0.88);
+  color: #a7f3d0;
+}
+
+.dk-lives-infinite {
+  font-family: var(--dk-font-mono);
+  font-size: 1.55rem;
+  font-weight: 900;
+  line-height: 1;
+  color: #a7f3d0;
+  text-shadow: 0 0 12px rgba(110, 231, 183, 0.72);
+}
+
+/* ==========================================================================
+   Responsive Adjustments for Touhou Title & Modals
+   ========================================================================== */
+
+@media (max-width: 960px) {
+  .dk-char-stage-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .dk-char-hero-card__portrait-wrap {
+    height: 196px;
+  }
+
+  .dk-char-hero-card__portrait {
+    max-height: 186px;
+  }
+
+  .dk-shot-drawer__grid,
+  .dk-diff-stage-grid,
+  .dk-practice-config-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .dk-touhou-topbar {
+    top: 12px;
+    right: 12px;
+  }
+
+  .dk-touhou-main {
+    padding: 76px 16px 28px;
+  }
+
+  .dk-compact-diff-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dk-replay-row {
+    grid-template-columns: 1fr;
+  }
+}

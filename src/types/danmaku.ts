@@ -7,6 +7,7 @@ export interface LocalizedText {
 }
 
 export type DifficultyId = 'easy' | 'normal' | 'hard' | 'lunatic';
+export type DanmakuRunMode = 'arcade' | 'practice' | 'replay';
 export type PlayableGirlId = 'gemini' | 'chatgpt' | 'claude';
 export type ShotTypeId = 'A' | 'B';
 export type BossCeoId =
@@ -84,8 +85,27 @@ export interface SpellCardDef {
 
 export interface StageWaveDef {
   atSec: number;
-  formation: 'line_left' | 'line_right' | 'v_formation' | 'ring_drop' | 'turret_pair' | 'midboss';
-  enemyKind: 'drone' | 'turret' | 'firewall' | 'crawler' | 'midboss';
+  formation:
+    | 'line_left'
+    | 'line_right'
+    | 'v_formation'
+    | 'ring_drop'
+    | 'turret_pair'
+    | 'cross_strafe'
+    | 'spiral_turret'
+    | 'sniper_squad'
+    | 'chain_bloom'
+    | 'side_sweep'
+    | 'midboss';
+  enemyKind:
+    | 'drone'
+    | 'turret'
+    | 'firewall'
+    | 'crawler'
+    | 'sniper'
+    | 'spiraler'
+    | 'bloomer'
+    | 'midboss';
   count: number;
   hp: number;
   bulletColor: BulletColorId;
@@ -183,12 +203,40 @@ export interface RenderWarningLaser {
   width: number;
 }
 
+export interface ReplayInputEvent {
+  /** Simulation frame index (60Hz tick) when the input bitmask changed. */
+  f: number;
+  /** Bitmask: 1=Up, 2=Down, 4=Left, 8=Right, 16=Shoot, 32=Focus, 64=Bomb, 128=AdvanceDialogue */
+  mask: number;
+}
+
+export interface DanmakuReplayRecord {
+  id: string;
+  savedAt: number;
+  characterId: PlayableGirlId;
+  shotType: ShotTypeId;
+  difficulty: DifficultyId;
+  stageStart: 1 | 2 | 3 | 4 | 5;
+  stageReached: 1 | 2 | 3 | 4 | 5;
+  score: number;
+  cleared: boolean;
+  seed: number;
+  durationFrames: number;
+  events: ReplayInputEvent[];
+}
+
 export interface DanmakuSaveData {
   version: number;
   updatedAt: number;
   hiScores: Partial<Record<DifficultyId, number>>;
   clears: Partial<Record<DifficultyId, number>>;
   capturedSpells: Record<string, number>;
+  /** Highest stage reached (1..5) — unlocks Practice stages, Replay, and OST tracks. */
+  highestStageReached?: 1 | 2 | 3 | 4 | 5;
+  /** Highest stage cleared (0..5) — 5 unlocks full clear / victory OST & Stage 5 mastery. */
+  highestStageCleared?: 0 | 1 | 2 | 3 | 4 | 5;
+  /** Lightweight deterministic input replays (capped to latest/best 12). */
+  replays?: DanmakuReplayRecord[];
   settings: {
     locale: Locale;
     muted: boolean;

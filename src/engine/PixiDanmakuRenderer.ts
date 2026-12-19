@@ -18,6 +18,7 @@ import type {
   DanmakuStageDef,
   PlayableGirlId,
   RenderWarningLaser,
+  StageWaveDef,
 } from '../types/danmaku';
 import {
   BULLET_COLOR_HEX,
@@ -54,7 +55,7 @@ export interface RenderMinionState {
   hp: number;
   maxHp: number;
   radius: number;
-  kind: 'drone' | 'turret' | 'firewall' | 'crawler' | 'midboss';
+  kind: StageWaveDef['enemyKind'];
   age: number;
   hitFlash: number;
   colorHex: number;
@@ -236,6 +237,9 @@ export class PixiDanmakuRenderer {
     turret: Texture.EMPTY,
     firewall: Texture.EMPTY,
     crawler: Texture.EMPTY,
+    sniper: Texture.EMPTY,
+    spiraler: Texture.EMPTY,
+    bloomer: Texture.EMPTY,
     midboss: Texture.EMPTY,
   };
   private pocLineTex: Texture = Texture.EMPTY;
@@ -371,6 +375,9 @@ export class PixiDanmakuRenderer {
       turret: this.bakeMinionTexture('turret'),
       firewall: this.bakeMinionTexture('firewall'),
       crawler: this.bakeMinionTexture('crawler'),
+      sniper: this.bakeMinionTexture('sniper'),
+      spiraler: this.bakeMinionTexture('spiraler'),
+      bloomer: this.bakeMinionTexture('bloomer'),
       midboss: this.bakeMinionTexture('midboss'),
     };
     this.pocLineTex = this.bakePocLineTexture();
@@ -697,6 +704,103 @@ export class PixiDanmakuRenderer {
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
       ctx.arc(0, 1, baseR * 0.34, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 'sniper') {
+      // Sleek elongated needle-diamond fairy with twin targeting fins
+      ctx.beginPath();
+      ctx.moveTo(0, baseR * 1.18);
+      ctx.lineTo(baseR * 0.54, 0);
+      ctx.lineTo(0, -baseR * 1.05);
+      ctx.lineTo(-baseR * 0.54, 0);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(248,250,255,0.95)';
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      // Twin swept stabilizer wings
+      ctx.beginPath();
+      ctx.moveTo(-baseR * 0.42, -baseR * 0.12);
+      ctx.lineTo(-baseR * 1.04, -baseR * 0.55);
+      ctx.lineTo(-baseR * 0.62, baseR * 0.25);
+      ctx.closePath();
+      ctx.moveTo(baseR * 0.42, -baseR * 0.12);
+      ctx.lineTo(baseR * 1.04, -baseR * 0.55);
+      ctx.lineTo(baseR * 0.62, baseR * 0.25);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255,255,255,0.78)';
+      ctx.fill();
+
+      // Sniper reticle core
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.48)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR * 0.36, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR * 0.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 'spiraler') {
+      // Rotating 4-blade arcane spiral turbine
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR * 0.92, 0, Math.PI * 2);
+      ctx.stroke();
+
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2;
+        ctx.save();
+        ctx.rotate(a);
+        ctx.beginPath();
+        ctx.moveTo(0, -baseR * 0.2);
+        ctx.quadraticCurveTo(baseR * 0.72, -baseR * 0.72, baseR * 1.05, -baseR * 0.15);
+        ctx.quadraticCurveTo(baseR * 0.52, baseR * 0.18, 0, baseR * 0.18);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(245,245,255,0.94)';
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.38)';
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR * 0.26, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 'bloomer') {
+      // 6-petal luminous crystalline lotus bloomer
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3;
+        ctx.save();
+        ctx.rotate(a);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(baseR * 0.44, -baseR * 0.62, 0, -baseR * 1.06);
+        ctx.quadraticCurveTo(-baseR * 0.44, -baseR * 0.62, 0, 0);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(255,245,255,0.9)';
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR * 0.44, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR * 0.3, 0, Math.PI * 2);
       ctx.fill();
     } else {
       // 'drone' — downward-pointing delta fighter
@@ -2255,13 +2359,21 @@ export class PixiDanmakuRenderer {
       }
 
       const baseR = m.kind === 'midboss' ? 30 : 20;
-      sp.scale.set(m.radius / baseR);
+      const pulse =
+        m.kind === 'bloomer' ? 1 + Math.sin(m.age * 6) * 0.06 : 1;
+      sp.scale.set((m.radius / baseR) * pulse);
       sp.tint = m.hitFlash > 0 ? 0xffffff : m.colorHex;
 
       if (m.kind === 'midboss') {
         sp.rotation = m.age * 1.4;
       } else if (m.kind === 'turret') {
         sp.rotation = Math.PI * 0.25 + m.age * 0.8;
+      } else if (m.kind === 'spiraler') {
+        sp.rotation = m.age * 3.2;
+      } else if (m.kind === 'bloomer') {
+        sp.rotation = m.age * 0.9;
+      } else if (m.kind === 'sniper') {
+        sp.rotation = Math.sin(m.age * 3) * 0.08;
       } else if (m.kind === 'crawler') {
         sp.rotation = Math.sin(m.age * 4) * 0.18;
       } else {

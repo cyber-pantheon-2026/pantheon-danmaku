@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   DanmakuHudSnapshot,
+  DanmakuReplayRecord,
+  DanmakuRunMode,
   DanmakuSaveData,
   DifficultyId,
   PlayableCharacterDef,
@@ -8,7 +10,7 @@ import type {
 } from '../types/danmaku';
 import { PRINCESS_DEEPSEEK } from '../data/characters';
 import { VICTORY_ENDINGS } from '../data/dialogues';
-import { DANMAKU_STAGES, DIFFICULTIES, getStageByIndex } from '../data/stages';
+import { DIFFICULTIES, getStageByIndex } from '../data/stages';
 import { DanmakuEngine } from '../engine/DanmakuEngine';
 import { useI18n } from '../i18n/I18nContext';
 import { danmakuAudio } from '../systems/audio';
@@ -26,15 +28,17 @@ function formatArcadeScore(val: number): string {
 function createInitialHud(
   difficulty: DifficultyId,
   hiScore: number,
+  startStage: 1 | 2 | 3 | 4 | 5,
+  mode: DanmakuRunMode,
 ): DanmakuHudSnapshot {
-  const stage1 = DANMAKU_STAGES[0];
+  const stageDef = getStageByIndex(startStage);
   return {
-    stageIndex: 1,
-    stageTitle: stage1.title,
+    stageIndex: stageDef.index,
+    stageTitle: stageDef.title,
     difficulty,
     score: 0,
     hiScore,
-    lives: 3,
+    lives: mode === 'practice' ? 99 : 3,
     bombs: 3,
     power: 150,
     graze: 0,
@@ -46,7 +50,7 @@ function createInitialHud(
     boss: null,
     dialogue: null,
     cutIn: null,
-    stageBanner: { title: stage1.title, subtitle: stage1.subtitle },
+    stageBanner: { title: stageDef.title, subtitle: stageDef.subtitle },
     spellResultToast: null,
     bgmTitle: null,
     paused: false,
@@ -58,6 +62,9 @@ export interface GameScreenProps {
   character: PlayableCharacterDef;
   shotType: ShotTypeId;
   difficulty: DifficultyId;
+  mode: DanmakuRunMode;
+  startStage: 1 | 2 | 3 | 4 | 5;
+  replay?: DanmakuReplayRecord | null;
   hiScore: number;
   settings: DanmakuSaveData['settings'];
   onUpdateSettings: (patch: Partial<DanmakuSaveData['settings']>) => void;
@@ -66,6 +73,11 @@ export interface GameScreenProps {
     cleared?: boolean;
     capturedSpells?: string[];
   }) => void;
+  onStageProgress: (
+    reachedStage: 1 | 2 | 3 | 4 | 5,
+    clearedStage: 0 | 1 | 2 | 3 | 4 | 5,
+  ) => void;
+  onSaveReplay: (replay: DanmakuReplayRecord) => void;
   onRestart: () => void;
   onReturnTitle: () => void;
 }
@@ -74,10 +86,15 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   character,
   shotType,
   difficulty,
+  mode,
+  startStage,
+  replay = null,
   hiScore,
   settings,
   onUpdateSettings,
   onRecordRun,
+  onStageProgress,
+  onSaveReplay,
   onRestart,
   onReturnTitle,
 }) => {
@@ -86,11 +103,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const engineRef = useRef<DanmakuEngine | null>(null);
   const onRecordRunRef = useRef(onRecordRun);
   onRecordRunRef.current = onRecordRun;
+  const onStageProgressRef = useRef(onStageProgress);
+  onStageProgressRef.current = onStageProgress;
 
   const [hud, setHud] = useState<DanmakuHudSnapshot>(() =>
-    createInitialHud(difficulty, hiScore),
+    createInitialHud(difficulty, hiScore, startStage, mode),
   );
   const [capturedCount, setCapturedCount] = useState<number>(0);
+  const [replaySaved, setReplaySaved] = useState<boolean>(false);
   const [scale, setScale] = useState<number>(1);
 
   const showPerf = useMemo(() => {
@@ -124,11 +144,17 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       characterId: character.id,
       shotType,
       difficulty,
+      mode,
+      startStage,
+      replay,
       hiScore,
       autoFire: settings.autoFire,
       playerBulletAlpha: settings.playerBulletAlpha,
       onHudUpdate: (snap) => {
         setHud(snap);
+      },
+      onStageProgress: (reached, cleared) => {
+        onStageProgressRef.current(reached, cleared);
       },
       onRunEnd: (result) => {
         setCapturedCount(result.capturedSpells.length);
@@ -151,7 +177,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     };
     // Intentionally tied to run identity (keyed in App.tsx for restarts)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [character.id, shotType, difficulty]);
+  }, [character.id, shotType, difficulty, mode, startStage]);
 
   // Push live settings changes into the active engine
   useEffect(() => {
@@ -193,8 +219,20 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const handleContinueRun = useCallback(() => {
     danmakuAudio.unlock();
     danmakuAudio.playUiClick();
+    setReplaySaved(false);
     engineRef.current?.continueRun();
   }, []);
+
+  const handleSaveReplayClick = useCallback(() => {
+    if (replaySaved) return;
+    danmakuAudio.unlock();
+    danmakuAudio.playUiClick();
+    const rec = engineRef.current?.getReplayRecord();
+    if (rec) {
+      onSaveReplay(rec);
+      setReplaySaved(true);
+    }
+  }, [onSaveReplay, replaySaved]);
 
   const handleReturnTitleClick = useCallback(() => {
     danmakuAudio.playUiClick();
@@ -376,6 +414,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           hud={hud}
           character={character}
           shotType={shotType}
+          mode={mode}
           autoFire={settings.autoFire}
           muted={settings.muted}
           showPerf={showPerf}
@@ -577,11 +616,17 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           <div className="dk-ornate-card dk-modal-card">
             <div className="dk-modal-head">
               <h2 className="dk-modal-title" style={{ color: '#fda4af' }}>
-                {pick({
-                  'zh-TW': '✦ 墜機 · GAME OVER',
-                  en: '✦ GAME OVER',
-                  ja: '✦ ゲームオーバー',
-                })}
+                {mode === 'replay'
+                  ? pick({
+                      'zh-TW': '▶ 重播結束 · REPLAY ENDED',
+                      en: '▶ REPLAY ENDED',
+                      ja: '▶ リプレイ終了',
+                    })
+                  : pick({
+                      'zh-TW': '✦ 墜機 · GAME OVER',
+                      en: '✦ GAME OVER',
+                      ja: '✦ ゲームオーバー',
+                    })}
               </h2>
               <span className={`dk-diff-pill dk-diff-pill--${difficulty}`}>
                 {pick(diffDef.name)}
@@ -596,12 +641,18 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 color: 'var(--dk-parchment-muted)',
               }}
             >
-              {pick({
-                'zh-TW':
-                  'DeepSeek 公主仍在聖殿之巔等待救援！要立即原地續關繼續戰鬥，還是重整旗鼓再戰？',
-                en: 'Princess DeepSeek still awaits rescue atop the Sanctuary! Continue right here or restart from Stage 1?',
-                ja: 'DeepSeek姫はまだ聖殿の頂で助けを待っています！このままコンティニューしますか？',
-              })}
+              {mode === 'replay'
+                ? pick({
+                    'zh-TW': '這段重播已播放完畢，可以重新觀看或返回標題畫面。',
+                    en: 'Replay playback has finished. Watch again or return to the Title Menu.',
+                    ja: 'リプレイの再生が終了しました。もう一度再生するかタイトルへ戻れます。',
+                  })
+                : pick({
+                    'zh-TW':
+                      'DeepSeek 公主仍在聖殿之巔等待救援！要立即原地續關繼續戰鬥，還是重整旗鼓再戰？',
+                    en: 'Princess DeepSeek still awaits rescue atop the Sanctuary! Continue right here or restart from Stage 1?',
+                    ja: 'DeepSeek姫はまだ聖殿の頂で助けを待っています！このままコンティニューしますか？',
+                  })}
             </p>
 
             <div className="dk-victory-stats">
@@ -632,17 +683,41 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             </div>
 
             <div className="dk-modal-actions">
-              <button
-                type="button"
-                className="dk-btn dk-btn--primary"
-                onClick={handleContinueRun}
-              >
-                {pick({
-                  'zh-TW': '✦ 原地續關繼續戰鬥 (Continue)',
-                  en: '✦ Continue From Here',
-                  ja: '✦ コンティニューして続行',
-                })}
-              </button>
+              {mode !== 'replay' && (
+                <button
+                  type="button"
+                  className="dk-btn dk-btn--primary"
+                  onClick={handleContinueRun}
+                >
+                  {pick({
+                    'zh-TW': '✦ 原地續關繼續戰鬥 (Continue)',
+                    en: '✦ Continue From Here',
+                    ja: '✦ コンティニューして続行',
+                  })}
+                </button>
+              )}
+
+              {mode === 'arcade' && (
+                <button
+                  type="button"
+                  className={`dk-btn ${replaySaved ? 'dk-btn--saved' : ''}`}
+                  disabled={replaySaved}
+                  onClick={handleSaveReplayClick}
+                >
+                  {replaySaved
+                    ? pick({
+                        'zh-TW': '✓ 已儲存重播紀錄！',
+                        en: '✓ Replay Saved!',
+                        ja: '✓ リプレイを保存しました！',
+                      })
+                    : pick({
+                        'zh-TW': '💾 儲存重播 · Save Replay',
+                        en: '💾 Save Replay',
+                        ja: '💾 リプレイ保存',
+                      })}
+                </button>
+              )}
+
               <div className="dk-modal-actions dk-modal-actions--row">
                 <button
                   type="button"
@@ -652,11 +727,17 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     onRestart();
                   }}
                 >
-                  {pick({
-                    'zh-TW': '↺ 從第一關重試',
-                    en: '↺ Retry Stage 1',
-                    ja: '↺ 最初からやり直す',
-                  })}
+                  {mode === 'replay'
+                    ? pick({
+                        'zh-TW': '↺ 再看一次',
+                        en: '↺ Watch Again',
+                        ja: '↺ もう一度再生',
+                      })
+                    : pick({
+                        'zh-TW': '↺ 從第一關重試',
+                        en: '↺ Retry Stage 1',
+                        ja: '↺ 最初からやり直す',
+                      })}
                 </button>
                 <button
                   type="button"
@@ -690,11 +771,23 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             <div className="dk-victory-hero">
               <span className={`dk-diff-pill dk-diff-pill--${difficulty}`}>
                 ♛ {pick(diffDef.name)} ·{' '}
-                {pick({
-                  'zh-TW': '全關卡制霸',
-                  en: 'ALL CLEAR',
-                  ja: 'ALL CLEAR',
-                })}
+                {mode === 'practice'
+                  ? pick({
+                      'zh-TW': `∞ 訓練關卡 STAGE ${startStage} 通關`,
+                      en: `∞ PRACTICE STAGE ${startStage} CLEAR`,
+                      ja: `∞ プラクティス STAGE ${startStage} クリア`,
+                    })
+                  : mode === 'replay'
+                    ? pick({
+                        'zh-TW': '▶ 重播完畢',
+                        en: '▶ REPLAY COMPLETE',
+                        ja: '▶ リプレイ完走',
+                      })
+                    : pick({
+                        'zh-TW': '全關卡制霸',
+                        en: 'ALL CLEAR',
+                        ja: 'ALL CLEAR',
+                      })}
               </span>
 
               <div className="dk-victory-portrait">
@@ -808,32 +901,67 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               </div>
             </div>
 
-            <div className="dk-modal-actions dk-modal-actions--row">
-              <button
-                type="button"
-                className="dk-btn dk-btn--primary"
-                onClick={() => {
-                  danmakuAudio.playUiClick();
-                  onRestart();
-                }}
-              >
-                {pick({
-                  'zh-TW': '✦ 再次出擊',
-                  en: '✦ Play Again',
-                  ja: '✦ もう一度出撃',
-                })}
-              </button>
-              <button
-                type="button"
-                className="dk-btn"
-                onClick={handleReturnTitleClick}
-              >
-                {pick({
-                  'zh-TW': '⌂ 返回標題',
-                  en: '⌂ Title Menu',
-                  ja: '⌂ タイトルへ',
-                })}
-              </button>
+            <div className="dk-modal-actions">
+              {mode === 'arcade' && (
+                <button
+                  type="button"
+                  className={`dk-btn ${replaySaved ? 'dk-btn--saved' : ''}`}
+                  disabled={replaySaved}
+                  onClick={handleSaveReplayClick}
+                >
+                  {replaySaved
+                    ? pick({
+                        'zh-TW': '✓ 已儲存重播紀錄！',
+                        en: '✓ Replay Saved!',
+                        ja: '✓ リプレイを保存しました！',
+                      })
+                    : pick({
+                        'zh-TW': '💾 儲存重播 · Save Replay',
+                        en: '💾 Save Replay',
+                        ja: '💾 リプレイ保存',
+                      })}
+                </button>
+              )}
+
+              <div className="dk-modal-actions dk-modal-actions--row">
+                <button
+                  type="button"
+                  className="dk-btn dk-btn--primary"
+                  onClick={() => {
+                    danmakuAudio.playUiClick();
+                    onRestart();
+                  }}
+                >
+                  {mode === 'replay'
+                    ? pick({
+                        'zh-TW': '↺ 再次觀看',
+                        en: '↺ Watch Again',
+                        ja: '↺ もう一度再生',
+                      })
+                    : mode === 'practice'
+                      ? pick({
+                          'zh-TW': '↺ 再練一次',
+                          en: '↺ Practice Again',
+                          ja: '↺ もう一度練習',
+                        })
+                      : pick({
+                          'zh-TW': '✦ 再次出擊',
+                          en: '✦ Play Again',
+                          ja: '✦ もう一度出撃',
+                        })}
+                </button>
+                <button
+                  type="button"
+                  className="dk-btn"
+                  onClick={handleReturnTitleClick}
+                >
+                  {pick({
+                    'zh-TW': '⌂ 返回標題',
+                    en: '⌂ Title Menu',
+                    ja: '⌂ タイトルへ',
+                  })}
+                </button>
+              </div>
             </div>
           </div>
         </div>
