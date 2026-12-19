@@ -1,0 +1,10 @@
+{
+  "stages": {
+    "1": "./backgrounds/stage1_gpu_foundry.webp",
+    "2": "./backgrounds/stage2_llama_dome.webp",
+    "3": "./backgrounds/stage3_starship_citadel.webp",
+    "4": "./backgrounds/stage4_open_knot_tower.webp",
+    "5": "./backgrounds/stage5_constitutional_sanctuary.webp"
+  },
+  "spellcard": "./backgrounds/spellcard_bg.webp"
+}

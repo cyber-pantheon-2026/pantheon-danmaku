@@ -172,6 +172,17 @@ export interface DanmakuHudSnapshot {
   status: 'playing' | 'stage_clear' | 'victory' | 'gameover';
 }
 
+export interface RenderWarningLaser {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  colorHex: number;
+  /** 0..0.72 = pulsing warning telegraph line, 0.72..1.0 = active beam flash */
+  progress: number;
+  width: number;
+}
+
 export interface DanmakuSaveData {
   version: number;
   updatedAt: number;

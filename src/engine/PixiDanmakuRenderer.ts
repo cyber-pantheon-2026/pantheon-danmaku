@@ -17,6 +17,7 @@ import type {
   BossCeoId,
   DanmakuStageDef,
   PlayableGirlId,
+  RenderWarningLaser,
 } from '../types/danmaku';
 import {
   BULLET_COLOR_HEX,
@@ -38,6 +39,14 @@ const BULLET_PARTICLE_CAP = 5500;
 const PLAYER_BULLET_PARTICLE_CAP = 512;
 const PICKUP_PARTICLE_CAP = 512;
 const SPARK_PARTICLE_CAP = 512;
+
+const POC_Y = 170;
+const OPTION_ORB_CAP = 6;
+const MINION_SPRITE_CAP = 64;
+const MINION_HP_BAR_CAP = 32;
+const PARALLAX_MOTE_COUNT = 28;
+const BG_TARGET_WIDTH = PLAYFIELD_WIDTH + 24; // Extra ±12px margin for ±10px horizontal parallax sway
+const SPELL_MANDALA_TARGET_SIZE = 960; // ~1.15× playfield diagonal so corners never show while rotating
 
 export interface RenderMinionState {
   x: number;
@@ -105,7 +114,29 @@ export interface DanmakuRenderFrame {
   pickups: PickupPool;
   sparks: SparkPool;
   bomb: RenderBombState;
+  warningLasers?: readonly RenderWarningLaser[];
   princessCageBroken: boolean;
+}
+
+interface BackgroundManifest {
+  stages?: Record<string, string>;
+  spellcard?: string;
+}
+
+interface ParallaxMoteSpec {
+  sprite: Sprite;
+  baseX: number;
+  baseY: number;
+  speedMult: number;
+  swayAmp: number;
+  swayFreq: number;
+  phase: number;
+  baseAlpha: number;
+}
+
+interface MinionHpBarSlot {
+  bg: Sprite;
+  fill: Sprite;
 }
 
 function parseHexColor(hex: string, fallback = 0x7dd3fc): number {
@@ -126,36 +157,52 @@ export class PixiDanmakuRenderer {
   private stageRoot = new Container();
   private worldLayer = new Container();
 
-  // Background layers
-  private bgBackdropSprite = new Sprite();
-  private bgThemeGraphics = new Graphics();
-  private spellVeilGraphics = new Graphics();
-  private pocLineGraphics = new Graphics();
-  private currentStageId = '';
-  private backdropTexture: Texture | null = null;
+  // Layer 1: Dual-tile mirrored vertical parallax stage backdrop + readability vignette scrim
+  private bgTileA = new Sprite();
+  private bgTileB = new Sprite();
+  private bgScrimSprite = new Sprite();
+  private bgTileHeight = 1066;
+  private bgSwayX = 0;
 
-  // Stage 5 Princess DeepSeek crystal cage
+  // Layer 2: Atmospheric foreground parallax motes
+  private moteLayer = new Container();
+  private motes: ParallaxMoteSpec[] = [];
+
+  // Boss Spell Card rotating mandala (spellcard_bg.webp) + dark contrast scrim
+  private spellMandalaSprite = new Sprite();
+  private spellContrastScrimSprite = new Sprite(Texture.WHITE);
+  private spellMandalaAlpha = 0;
+
+  // Static Point-of-Collection dashed line sprite
+  private pocLineSprite = new Sprite();
+
+  // Stage 5 Princess DeepSeek crystal cage (pre-baked aura sprite + chibi sprite)
   private cageContainer = new Container();
+  private cageGlowSprite = new Sprite();
   private cageSprite = new Sprite();
-  private cageGraphics = new Graphics();
 
-  // Boss & Minion layers
-  private bossMagicGraphics = new Graphics();
-  private minionGraphics = new Graphics();
+  // Boss magic circle (single Sprite) & Minion Sprite Pool (64 sprites + 32 HP bars)
+  private bossMagicSprite = new Sprite();
+  private minionLayer = new Container();
+  private minionSprites: Sprite[] = [];
+  private minionHpBars: MinionHpBarSlot[] = [];
+
+  // Boss sprite container
   private bossContainer = new Container();
   private bossSprite = new Sprite();
-  private bossHpRingGraphics = new Graphics();
-  private bossMarkerContainer = new Container();
-  private bossMarkerGraphics = new Graphics();
-  private bossMarkerText: Text | null = null;
 
-  // Bomb FX layer
-  private bombGraphics = new Graphics();
+  // SINGLE lightweight dynamic vector overlay (Boss HP arc + Bomb ring + Warning Lasers ONLY)
+  private overlayGfx = new Graphics();
+
+  // Bottom-edge ▼ BOSS indicator (pre-baked pill sprite + cached text, outside shake)
+  private bossMarkerContainer = new Container();
+  private bossMarkerBgSprite = new Sprite();
+  private bossMarkerText: Text | null = null;
 
   // Player layer (under bullets except hitbox dot)
   private playerContainer = new Container();
-  private playerFocusGraphics = new Graphics();
-  private playerOptionsGraphics = new Graphics();
+  private focusRingSprite = new Sprite();
+  private optionOrbSprites: Sprite[] = [];
   private playerSprite = new Sprite();
 
   // High-throughput ParticleContainers
@@ -175,8 +222,28 @@ export class PixiDanmakuRenderer {
   private sparkSlots: Particle[] = [];
   private sparkHighWater = 0;
 
-  // Hitbox overlay (ALWAYS drawn on top of enemy bullets!)
-  private hitboxOverlayGraphics = new Graphics();
+  // Hitbox dot Sprite ALWAYS on top of enemy bullets
+  private hitboxDotSprite = new Sprite();
+
+  // Pre-baked static UI/FX GPU textures (created ONCE in init())
+  private prebakedTextures: Texture[] = [];
+  private bossMagicTex: Texture = Texture.EMPTY;
+  private focusRingTex: Texture = Texture.EMPTY;
+  private hitboxDotTex: Texture = Texture.EMPTY;
+  private optionOrbTex: Texture = Texture.EMPTY;
+  private minionTextures: Record<RenderMinionState['kind'], Texture> = {
+    drone: Texture.EMPTY,
+    turret: Texture.EMPTY,
+    firewall: Texture.EMPTY,
+    crawler: Texture.EMPTY,
+    midboss: Texture.EMPTY,
+  };
+  private pocLineTex: Texture = Texture.EMPTY;
+  private bossMarkerTex: Texture = Texture.EMPTY;
+  private cageGlowTex: Texture = Texture.EMPTY;
+  private moteTex: Texture = Texture.EMPTY;
+  private bgScrimTex: Texture = Texture.EMPTY;
+  private spellMandalaFallbackTex: Texture = Texture.EMPTY;
 
   // Pre-baked atlases
   private bulletAtlasSource: CanvasSource | null = null;
@@ -185,6 +252,18 @@ export class PixiDanmakuRenderer {
   private pickupAtlasSource: CanvasSource | null = null;
   private pickupFrames: Texture[] = [];
   private sparkFrames: Texture[] = [];
+
+  // Stage & Spellcard background manifest + WebP caches
+  private bgManifest: BackgroundManifest | null = null;
+  private bgManifestRequested = false;
+  private stageWebpTextures = new Map<number, Texture>();
+  private stageWebpLoading = new Set<number>();
+  private stageProceduralTextures = new Map<string, Texture>();
+  private spellMandalaWebpTexture: Texture | null = null;
+  private spellMandalaLoading = false;
+  private currentStageId = '';
+  private currentStageIndex = 0;
+  private appliedBgKey = '';
 
   // Sprite caches
   private playerTextureCache = new Map<string, Texture>();
@@ -196,6 +275,7 @@ export class PixiDanmakuRenderer {
   private deepseekTexture: Texture | null = null;
   private currentPlayerCharId = '';
   private currentBossKey = '';
+  private lastElapsed = 0;
   private destroyed = false;
 
   constructor(hostEl: HTMLElement) {
@@ -203,14 +283,23 @@ export class PixiDanmakuRenderer {
   }
 
   public async init(): Promise<void> {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const params =
+      typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search)
+        : new URLSearchParams();
+    const backendParam = params.get('backend')?.toLowerCase();
+    const preferredBackend: 'webgpu' | 'webgl' =
+      backendParam === 'webgl' ? 'webgl' : 'webgpu';
+    const fallbackBackend: 'webgpu' | 'webgl' =
+      preferredBackend === 'webgpu' ? 'webgl' : 'webgpu';
 
     try {
       this.renderer = await autoDetectRenderer({
         width: PLAYFIELD_WIDTH,
         height: PLAYFIELD_HEIGHT,
-        preference: 'webgpu',
-        antialias: true,
+        preference: preferredBackend,
+        antialias: false,
         backgroundAlpha: 1,
         backgroundColor: 0x070812,
         resolution: dpr,
@@ -220,8 +309,8 @@ export class PixiDanmakuRenderer {
       this.renderer = await autoDetectRenderer({
         width: PLAYFIELD_WIDTH,
         height: PLAYFIELD_HEIGHT,
-        preference: 'webgl',
-        antialias: true,
+        preference: fallbackBackend,
+        antialias: false,
         backgroundAlpha: 1,
         backgroundColor: 0x070812,
         resolution: dpr,
@@ -253,34 +342,668 @@ export class PixiDanmakuRenderer {
 
     this.buildBulletAtlas();
     this.buildPickupAndSparkAtlas();
+    this.buildPrebakedTextures();
     this.buildSceneGraph();
+    this.loadBackgroundManifestOnce();
     this.loadBossManifestOnce();
     this.loadDeepSeekSprite();
   }
 
+  // ---------------------------------------------------------------------------
+  // Pre-Baked Static Canvas -> GPU Textures (Built ONCE in init(), ZERO rebuilds)
+  // ---------------------------------------------------------------------------
+
+  private registerCanvasTexture(canvas: HTMLCanvasElement): Texture {
+    const tex = new Texture({
+      source: new CanvasSource({ resource: canvas, scaleMode: 'linear' }),
+    });
+    this.prebakedTextures.push(tex);
+    return tex;
+  }
+
+  private buildPrebakedTextures(): void {
+    this.bossMagicTex = this.bakeBossMagicTexture();
+    this.focusRingTex = this.bakeFocusRingTexture();
+    this.hitboxDotTex = this.bakeHitboxDotTexture();
+    this.optionOrbTex = this.bakeOptionOrbTexture();
+    this.minionTextures = {
+      drone: this.bakeMinionTexture('drone'),
+      turret: this.bakeMinionTexture('turret'),
+      firewall: this.bakeMinionTexture('firewall'),
+      crawler: this.bakeMinionTexture('crawler'),
+      midboss: this.bakeMinionTexture('midboss'),
+    };
+    this.pocLineTex = this.bakePocLineTexture();
+    this.bossMarkerTex = this.bakeBossMarkerTexture();
+    this.cageGlowTex = this.bakeCageGlowTexture();
+    this.moteTex = this.bakeMoteTexture();
+    this.bgScrimTex = this.bakeBgScrimTexture();
+    this.spellMandalaFallbackTex = this.bakeSpellMandalaFallbackTexture();
+  }
+
+  /** 256×256 crisp glowing arcane magic circle with hexagram/star runes (tintable white). */
+  private bakeBossMagicTexture(): Texture {
+    const size = 256;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    if (!ctx) return Texture.EMPTY;
+
+    ctx.translate(size * 0.5, size * 0.5);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Soft arcane radial bloom
+    const glow = ctx.createRadialGradient(0, 0, 26, 0, 0, 122);
+    glow.addColorStop(0, 'rgba(255,255,255,0.16)');
+    glow.addColorStop(0.65, 'rgba(255,255,255,0.08)');
+    glow.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 122, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Outer & inner concentric rings
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 112, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, 102, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 82, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 24 rune tick marks in the outer band
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = 1.6;
+    for (let i = 0; i < 24; i++) {
+      const a = (i * Math.PI * 2) / 24;
+      const r0 = i % 2 === 0 ? 102 : 105;
+      const r1 = 112;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+      ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
+      ctx.stroke();
+    }
+
+    // Interlaced hexagram (two equilateral triangles)
+    const drawPoly = (sides: number, radius: number, rot: number) => {
+      ctx.beginPath();
+      for (let i = 0; i <= sides; i++) {
+        const a = rot + (i * Math.PI * 2) / sides;
+        const x = Math.cos(a) * radius;
+        const y = Math.sin(a) * radius;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    };
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+    ctx.lineWidth = 2.4;
+    drawPoly(3, 100, -Math.PI * 0.5);
+    drawPoly(3, 100, Math.PI * 0.5);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.68)';
+    ctx.lineWidth = 1.6;
+    drawPoly(6, 82, 0);
+    drawPoly(6, 56, Math.PI / 6);
+
+    // 6 luminous star nodes at hexagram vertices
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3 - Math.PI * 0.5;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * 100, Math.sin(a) * 100, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    return this.registerCanvasTexture(c);
+  }
+
+  /** 96×96 rotating focus aura ring (tintable white). */
+  private bakeFocusRingTexture(): Texture {
+    const size = 96;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    if (!ctx) return Texture.EMPTY;
+
+    ctx.translate(size * 0.5, size * 0.5);
+
+    const glow = ctx.createRadialGradient(0, 0, 14, 0, 0, 44);
+    glow.addColorStop(0, 'rgba(255,255,255,0)');
+    glow.addColorStop(0.7, 'rgba(255,255,255,0.18)');
+    glow.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 44, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 37, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const drawHex = (r: number, rot: number, alpha: number, lw: number) => {
+      ctx.strokeStyle = `rgba(255,255,255,${alpha})`;
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      for (let i = 0; i <= 6; i++) {
+        const a = rot + (i * Math.PI) / 3;
+        const x = Math.cos(a) * r;
+        const y = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    };
+
+    drawHex(36, 0, 0.85, 1.8);
+    drawHex(28, Math.PI / 6, 0.65, 1.5);
+
+    return this.registerCanvasTexture(c);
+  }
+
+  /** 24×24 crisp white core + crimson rim hitbox dot. */
+  private bakeHitboxDotTexture(): Texture {
+    const size = 24;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    if (!ctx) return Texture.EMPTY;
+
+    ctx.translate(12, 12);
+
+    const halo = ctx.createRadialGradient(0, 0, 3, 0, 0, 11);
+    halo.addColorStop(0, 'rgba(255,45,85,0.85)');
+    halo.addColorStop(0.6, 'rgba(255,45,85,0.38)');
+    halo.addColorStop(1, 'rgba(255,45,85,0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, 0, 11, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#ff2d55';
+    ctx.beginPath();
+    ctx.arc(0, 0, 6.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(0, 0, 4.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    return this.registerCanvasTexture(c);
+  }
+
+  /** 32×32 glowing satellite option orb (tintable white). */
+  private bakeOptionOrbTexture(): Texture {
+    const size = 32;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    if (!ctx) return Texture.EMPTY;
+
+    ctx.translate(16, 16);
+
+    const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 14);
+    glow.addColorStop(0, 'rgba(255,255,255,0.95)');
+    glow.addColorStop(0.45, 'rgba(255,255,255,0.52)');
+    glow.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 14, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle 4-point star flare so rotation reads cleanly
+    ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-11, 0);
+    ctx.lineTo(11, 0);
+    ctx.moveTo(0, -11);
+    ctx.lineTo(0, 11);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(0, 0, 6.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    return this.registerCanvasTexture(c);
+  }
+
+  /** Pre-bakes a tintable sprite texture for each minion archetype. */
+  private bakeMinionTexture(kind: RenderMinionState['kind']): Texture {
+    const isMidboss = kind === 'midboss';
+    const size = isMidboss ? 96 : 64;
+    const baseR = isMidboss ? 30 : 20;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    if (!ctx) return Texture.EMPTY;
+
+    ctx.translate(size * 0.5, size * 0.5);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Outer luminous halo (tints to m.colorHex)
+    const halo = ctx.createRadialGradient(0, 0, baseR * 0.4, 0, 0, baseR + 11);
+    halo.addColorStop(0, 'rgba(255,255,255,0.42)');
+    halo.addColorStop(0.65, 'rgba(255,255,255,0.18)');
+    halo.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, 0, baseR + 11, 0, Math.PI * 2);
+    ctx.fill();
+
+    const tracePoly = (sides: number, r: number, rot: number) => {
+      ctx.beginPath();
+      for (let i = 0; i < sides; i++) {
+        const a = rot + (i * Math.PI * 2) / sides;
+        const x = Math.cos(a) * r;
+        const y = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+    };
+
+    if (kind === 'midboss') {
+      // Double arcane hexagram crystal core
+      tracePoly(6, baseR, 0);
+      ctx.fillStyle = 'rgba(245,245,255,0.94)';
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      tracePoly(6, baseR + 6, Math.PI / 6);
+      ctx.strokeStyle = 'rgba(254,240,138,0.92)';
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+
+      // Inner dark bezel + radiant core
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR * 0.56, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR * 0.34, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 'firewall') {
+      ctx.beginPath();
+      ctx.roundRect(-baseR, -baseR * 0.75, baseR * 2, baseR * 1.5, 6);
+      ctx.fillStyle = 'rgba(245,245,255,0.92)';
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Shield visor bars
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
+      ctx.fillRect(-baseR * 0.68, -baseR * 0.28, baseR * 1.36, baseR * 0.56);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-baseR * 0.45, -2.2, baseR * 0.9, 4.4);
+    } else if (kind === 'turret') {
+      tracePoly(4, baseR, 0);
+      ctx.fillStyle = 'rgba(245,245,255,0.94)';
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR * 0.36, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 'crawler') {
+      // Swept-wing crescent crawler facing downward
+      ctx.beginPath();
+      ctx.moveTo(0, baseR);
+      ctx.lineTo(baseR * 0.96, -baseR * 0.48);
+      ctx.lineTo(0, -baseR * 0.14);
+      ctx.lineTo(-baseR * 0.96, -baseR * 0.48);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(245,245,255,0.94)';
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 1, baseR * 0.34, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // 'drone' — downward-pointing delta fighter
+      tracePoly(3, baseR, Math.PI * 0.5);
+      ctx.fillStyle = 'rgba(245,245,255,0.94)';
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, -1, baseR * 0.38, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    return this.registerCanvasTexture(c);
+  }
+
+  /** 600×8 subtle gold dashed Point-of-Collection line. */
+  private bakePocLineTexture(): Texture {
+    const c = document.createElement('canvas');
+    c.width = PLAYFIELD_WIDTH;
+    c.height = 8;
+    const ctx = c.getContext('2d');
+    if (!ctx) return Texture.EMPTY;
+
+    ctx.strokeStyle = '#fde68a';
+    ctx.lineWidth = 1.5;
+    ctx.shadowColor = '#fde68a';
+    ctx.shadowBlur = 4;
+    ctx.beginPath();
+    for (let x = 14; x < PLAYFIELD_WIDTH - 14; x += 22) {
+      ctx.moveTo(x, 4);
+      ctx.lineTo(x + 10, 4);
+    }
+    ctx.stroke();
+
+    return this.registerCanvasTexture(c);
+  }
+
+  /** 64×20 crisp bottom boss indicator pill (tintable border). */
+  private bakeBossMarkerTexture(): Texture {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 20;
+    const ctx = c.getContext('2d');
+    if (!ctx) return Texture.EMPTY;
+
+    ctx.beginPath();
+    ctx.roundRect(4, 2, 56, 16, 5);
+    ctx.fillStyle = 'rgba(24, 18, 34, 0.86)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    return this.registerCanvasTexture(c);
+  }
+
+  /** 180×220 amethyst crystal cage aura behind Princess DeepSeek (Stage 5). */
+  private bakeCageGlowTexture(): Texture {
+    const w = 180;
+    const h = 220;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    if (!ctx) return Texture.EMPTY;
+
+    ctx.translate(w * 0.5, h * 0.5);
+
+    // Amethyst + astral cyan ambient aura
+    const aura = ctx.createRadialGradient(0, 0, 14, 0, 0, 96);
+    aura.addColorStop(0, 'rgba(167, 139, 250, 0.36)');
+    aura.addColorStop(0.55, 'rgba(56, 189, 248, 0.22)');
+    aura.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 82, 98, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Elongated crystal prism silhouette
+    const drawPrism = (rx: number, ry: number) => {
+      ctx.beginPath();
+      ctx.moveTo(0, -ry);
+      ctx.lineTo(rx, -ry * 0.42);
+      ctx.lineTo(rx, ry * 0.42);
+      ctx.lineTo(0, ry);
+      ctx.lineTo(-rx, ry * 0.42);
+      ctx.lineTo(-rx, -ry * 0.42);
+      ctx.closePath();
+    };
+
+    drawPrism(64, 86);
+    ctx.fillStyle = 'rgba(139, 92, 246, 0.14)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(103, 232, 249, 0.88)';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+
+    // Inner gold-laced crystal facets
+    drawPrism(52, 70);
+    ctx.strokeStyle = 'rgba(253, 230, 138, 0.65)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Facet ribs
+    ctx.strokeStyle = 'rgba(196, 181, 253, 0.45)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(0, -86);
+    ctx.lineTo(0, 86);
+    ctx.moveTo(-64, -36);
+    ctx.lineTo(64, -36);
+    ctx.moveTo(-64, 36);
+    ctx.lineTo(64, 36);
+    ctx.stroke();
+
+    return this.registerCanvasTexture(c);
+  }
+
+  /** 16×16 soft glowing atmospheric ember/petal mote (tintable white). */
+  private bakeMoteTexture(): Texture {
+    const c = document.createElement('canvas');
+    c.width = 16;
+    c.height = 16;
+    const ctx = c.getContext('2d');
+    if (!ctx) return Texture.EMPTY;
+
+    const grad = ctx.createRadialGradient(8, 8, 1, 8, 8, 7.5);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.4, 'rgba(255,255,255,0.65)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(8, 8, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    return this.registerCanvasTexture(c);
+  }
+
+  /** Lightweight 32×680 top/bottom dark vignette scrim stretched to 600×680 for bullet contrast. */
+  private bakeBgScrimTexture(): Texture {
+    const c = document.createElement('canvas');
+    c.width = 32;
+    c.height = PLAYFIELD_HEIGHT;
+    const ctx = c.getContext('2d');
+    if (!ctx) return Texture.EMPTY;
+
+    const grad = ctx.createLinearGradient(0, 0, 0, PLAYFIELD_HEIGHT);
+    grad.addColorStop(0, 'rgba(5, 4, 14, 0.56)');
+    grad.addColorStop(0.22, 'rgba(5, 4, 14, 0.24)');
+    grad.addColorStop(0.76, 'rgba(5, 4, 14, 0.24)');
+    grad.addColorStop(1, 'rgba(5, 4, 14, 0.52)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 32, PLAYFIELD_HEIGHT);
+
+    return this.registerCanvasTexture(c);
+  }
+
+  /** 512×512 procedural brass astrolabe mandala fallback while spellcard_bg.webp decodes. */
+  private bakeSpellMandalaFallbackTexture(): Texture {
+    const size = 512;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    if (!ctx) return Texture.EMPTY;
+
+    const cx = size * 0.5;
+    const cy = size * 0.5;
+    const bg = ctx.createRadialGradient(cx, cy, 24, cx, cy, size * 0.5);
+    bg.addColorStop(0, '#2a1647');
+    bg.addColorStop(0.55, '#140b2a');
+    bg.addColorStop(1, '#070412');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, size, size);
+
+    ctx.translate(cx, cy);
+    ctx.strokeStyle = 'rgba(226, 194, 125, 0.55)';
+    ctx.lineWidth = 2.5;
+    for (const r of [90, 148, 198, 236]) {
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = 'rgba(250, 227, 170, 0.42)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI) / 6;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 90, Math.sin(a) * 90);
+      ctx.lineTo(Math.cos(a) * 236, Math.sin(a) * 236);
+      ctx.stroke();
+    }
+
+    return this.registerCanvasTexture(c);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Scene Graph Construction
+  // ---------------------------------------------------------------------------
+
   private buildSceneGraph(): void {
     this.stageRoot.addChild(this.worldLayer);
 
-    // 1. Background layers
-    this.bgBackdropSprite.width = PLAYFIELD_WIDTH;
-    this.bgBackdropSprite.height = PLAYFIELD_HEIGHT;
-    this.worldLayer.addChild(this.bgBackdropSprite);
-    this.worldLayer.addChild(this.bgThemeGraphics);
-    this.worldLayer.addChild(this.spellVeilGraphics);
-    this.worldLayer.addChild(this.pocLineGraphics);
+    // 1. Layer 1: Mirrored vertical parallax stage backdrop (2 sprites) + dark vignette scrim
+    this.bgTileA.anchor.set(0.5);
+    this.bgTileB.anchor.set(0.5);
+    this.bgTileA.x = PLAYFIELD_WIDTH * 0.5;
+    this.bgTileB.x = PLAYFIELD_WIDTH * 0.5;
+    this.worldLayer.addChild(this.bgTileA);
+    this.worldLayer.addChild(this.bgTileB);
 
-    // 2. Stage 5 Princess DeepSeek Crystal Cage (behind boss)
+    this.bgScrimSprite.texture = this.bgScrimTex;
+    this.bgScrimSprite.width = PLAYFIELD_WIDTH;
+    this.bgScrimSprite.height = PLAYFIELD_HEIGHT;
+    this.worldLayer.addChild(this.bgScrimSprite);
+
+    // 2. Layer 2: Atmospheric foreground parallax motes (~28 pre-allocated sprites)
+    this.motes = [];
+    for (let i = 0; i < PARALLAX_MOTE_COUNT; i++) {
+      const sp = new Sprite(this.moteTex);
+      sp.anchor.set(0.5);
+      const scale = 0.35 + ((i * 37) % 100) / 140;
+      const baseAlpha = 0.18 + ((i * 53) % 100) / 450; // 0.18..0.40
+      sp.scale.set(scale);
+      sp.alpha = baseAlpha;
+      this.moteLayer.addChild(sp);
+      this.motes.push({
+        sprite: sp,
+        baseX: ((i * 173 + 29) % PLAYFIELD_WIDTH),
+        baseY: ((i * 251 + 41) % PLAYFIELD_HEIGHT),
+        speedMult: 1.6 + ((i * 29) % 100) / 125, // 1.6×..2.4×
+        swayAmp: 8 + (i % 5) * 3.5,
+        swayFreq: 0.65 + (i % 7) * 0.13,
+        phase: (i * 1.37) % (Math.PI * 2),
+        baseAlpha,
+      });
+    }
+    this.worldLayer.addChild(this.moteLayer);
+
+    // 3. Boss Spell Card Rotating Mandala + pulsing dark contrast scrim
+    this.spellMandalaSprite.anchor.set(0.5);
+    this.spellMandalaSprite.x = PLAYFIELD_WIDTH * 0.5;
+    this.spellMandalaSprite.y = PLAYFIELD_HEIGHT * 0.5;
+    this.applySpellMandalaTexture(this.spellMandalaFallbackTex);
+    this.spellMandalaSprite.visible = false;
+    this.worldLayer.addChild(this.spellMandalaSprite);
+
+    this.spellContrastScrimSprite.tint = 0x050510;
+    this.spellContrastScrimSprite.width = PLAYFIELD_WIDTH;
+    this.spellContrastScrimSprite.height = PLAYFIELD_HEIGHT;
+    this.spellContrastScrimSprite.alpha = 0;
+    this.spellContrastScrimSprite.visible = false;
+    this.worldLayer.addChild(this.spellContrastScrimSprite);
+
+    // 4. Static Point-of-Collection dashed line sprite
+    this.pocLineSprite.texture = this.pocLineTex;
+    this.pocLineSprite.x = 0;
+    this.pocLineSprite.y = POC_Y - 4;
+    this.pocLineSprite.alpha = 0.15;
+    this.worldLayer.addChild(this.pocLineSprite);
+
+    // 5. Stage 5 Princess DeepSeek Crystal Cage (behind boss)
+    this.cageGlowSprite.texture = this.cageGlowTex;
+    this.cageGlowSprite.anchor.set(0.5);
+    this.cageGlowSprite.scale.set(0.54);
     this.cageSprite.anchor.set(0.5);
-    this.cageContainer.addChild(this.cageGraphics);
+    this.cageContainer.addChild(this.cageGlowSprite);
     this.cageContainer.addChild(this.cageSprite);
     this.cageContainer.visible = false;
     this.worldLayer.addChild(this.cageContainer);
 
-    // 3. Boss magic circle & minions
-    this.worldLayer.addChild(this.bossMagicGraphics);
-    this.worldLayer.addChild(this.minionGraphics);
+    // 6. Boss magic circle (single Sprite) & Minion Sprite Pool
+    this.bossMagicSprite.texture = this.bossMagicTex;
+    this.bossMagicSprite.anchor.set(0.5);
+    this.bossMagicSprite.visible = false;
+    this.worldLayer.addChild(this.bossMagicSprite);
 
-    // 4. Player bullets (semi-transparent, below enemy bullets)
+    this.minionSprites = new Array(MINION_SPRITE_CAP);
+    for (let i = 0; i < MINION_SPRITE_CAP; i++) {
+      const sp = new Sprite(this.minionTextures.drone);
+      sp.anchor.set(0.5);
+      sp.visible = false;
+      this.minionSprites[i] = sp;
+      this.minionLayer.addChild(sp);
+    }
+    this.minionHpBars = new Array(MINION_HP_BAR_CAP);
+    for (let i = 0; i < MINION_HP_BAR_CAP; i++) {
+      const bg = new Sprite(Texture.WHITE);
+      bg.tint = 0x09090b;
+      bg.alpha = 0.78;
+      bg.visible = false;
+      const fill = new Sprite(Texture.WHITE);
+      fill.tint = 0xfbbf24;
+      fill.alpha = 0.95;
+      fill.visible = false;
+      this.minionLayer.addChild(bg);
+      this.minionLayer.addChild(fill);
+      this.minionHpBars[i] = { bg, fill };
+    }
+    this.worldLayer.addChild(this.minionLayer);
+
+    // 7. Player bullets (semi-transparent, below enemy bullets)
     if (this.bulletAtlasSource) {
       const defaultBulletTex = this.bulletFrames[0][0];
       this.playerBulletContainer = new ParticleContainer({
@@ -305,24 +1028,36 @@ export class PixiDanmakuRenderer {
       this.worldLayer.addChild(this.playerBulletContainer);
     }
 
-    // 5. Boss sprite & circular HP ring
+    // 8. Boss sprite container
     this.bossSprite.anchor.set(0.5);
     this.bossContainer.addChild(this.bossSprite);
-    this.bossContainer.addChild(this.bossHpRingGraphics);
     this.bossContainer.visible = false;
     this.worldLayer.addChild(this.bossContainer);
 
-    // 6. Bomb shockwave ring
-    this.worldLayer.addChild(this.bombGraphics);
+    // 9. SINGLE lightweight dynamic overlayGfx (Boss HP ring + Bomb shockwave + Warning Lasers)
+    this.overlayGfx.visible = false;
+    this.worldLayer.addChild(this.overlayGfx);
 
-    // 7. Player sprite, focus rune circle, option satellites
+    // 10. Player sprite, pre-baked rotating focus ring, pre-allocated option orb pool
+    this.focusRingSprite.texture = this.focusRingTex;
+    this.focusRingSprite.anchor.set(0.5);
+    this.focusRingSprite.visible = false;
+    this.playerContainer.addChild(this.focusRingSprite);
+
+    this.optionOrbSprites = new Array(OPTION_ORB_CAP);
+    for (let i = 0; i < OPTION_ORB_CAP; i++) {
+      const orb = new Sprite(this.optionOrbTex);
+      orb.anchor.set(0.5);
+      orb.visible = false;
+      this.optionOrbSprites[i] = orb;
+      this.playerContainer.addChild(orb);
+    }
+
     this.playerSprite.anchor.set(0.5);
-    this.playerContainer.addChild(this.playerFocusGraphics);
-    this.playerContainer.addChild(this.playerOptionsGraphics);
     this.playerContainer.addChild(this.playerSprite);
     this.worldLayer.addChild(this.playerContainer);
 
-    // 8. Pickups ParticleContainer
+    // 11. Pickups ParticleContainer
     if (this.pickupAtlasSource && this.pickupFrames.length > 0) {
       const defPickupTex = this.pickupFrames[0];
       this.pickupContainer = new ParticleContainer({
@@ -346,7 +1081,7 @@ export class PixiDanmakuRenderer {
       this.worldLayer.addChild(this.pickupContainer);
     }
 
-    // 9. Enemy Bullets ParticleContainer (5,500+ at 60 FPS!)
+    // 12. Enemy Bullets ParticleContainer (5,500+ at 60 FPS!)
     if (this.bulletAtlasSource) {
       const defBulletTex = this.bulletFrames[0][0];
       this.enemyBulletContainer = new ParticleContainer({
@@ -370,7 +1105,7 @@ export class PixiDanmakuRenderer {
       this.worldLayer.addChild(this.enemyBulletContainer);
     }
 
-    // 10. Sparks ParticleContainer
+    // 13. Sparks ParticleContainer
     if (this.pickupAtlasSource && this.sparkFrames.length > 0) {
       const defSparkTex = this.sparkFrames[0];
       this.sparkContainer = new ParticleContainer({
@@ -394,10 +1129,18 @@ export class PixiDanmakuRenderer {
       this.worldLayer.addChild(this.sparkContainer);
     }
 
-    // 11. Hitbox dot ALWAYS on top of bullets so player never loses sight of core
-    this.worldLayer.addChild(this.hitboxOverlayGraphics);
+    // 14. Hitbox dot Sprite ALWAYS on top of enemy bullets
+    this.hitboxDotSprite.texture = this.hitboxDotTex;
+    this.hitboxDotSprite.anchor.set(0.5);
+    this.hitboxDotSprite.visible = false;
+    this.worldLayer.addChild(this.hitboxDotSprite);
 
-    // 12. Bottom-edge ▼ BOSS indicator (fixed to screen root, outside shake)
+    // 15. Bottom-edge ▼ BOSS indicator (fixed to screen root, outside shake)
+    this.bossMarkerBgSprite.texture = this.bossMarkerTex;
+    this.bossMarkerBgSprite.anchor.set(0.5, 1);
+    this.bossMarkerBgSprite.x = 0;
+    this.bossMarkerBgSprite.y = PLAYFIELD_HEIGHT - 1;
+
     this.bossMarkerText = new Text({
       text: '▼ BOSS',
       style: {
@@ -415,12 +1158,18 @@ export class PixiDanmakuRenderer {
       },
     });
     this.bossMarkerText.anchor.set(0.5, 1);
-    this.bossMarkerText.y = PLAYFIELD_HEIGHT - 2;
-    this.bossMarkerContainer.addChild(this.bossMarkerGraphics);
+    this.bossMarkerText.x = 0;
+    this.bossMarkerText.y = PLAYFIELD_HEIGHT - 3;
+
+    this.bossMarkerContainer.addChild(this.bossMarkerBgSprite);
     this.bossMarkerContainer.addChild(this.bossMarkerText);
     this.bossMarkerContainer.visible = false;
     this.stageRoot.addChild(this.bossMarkerContainer);
   }
+
+  // ---------------------------------------------------------------------------
+  // Pre-Baked Bullet, Pickup & Spark Atlases
+  // ---------------------------------------------------------------------------
 
   /**
    * Pre-bakes an 8 shapes × 9 colors high-contrast bullet atlas.
@@ -517,7 +1266,6 @@ export class PixiDanmakuRenderer {
             break;
           }
           case 'butterfly': {
-            // Iconic Touhou twin-wing butterfly facing +X
             ctx.fillStyle = css;
             ctx.beginPath();
             ctx.ellipse(3, -7.5, 10, 6.5, -0.45, 0, Math.PI * 2);
@@ -535,7 +1283,6 @@ export class PixiDanmakuRenderer {
             break;
           }
           case 'scale': {
-            // Pointed arrowhead / dragon scale facing +X
             ctx.fillStyle = css;
             ctx.beginPath();
             ctx.moveTo(16, 0);
@@ -621,7 +1368,6 @@ export class PixiDanmakuRenderer {
       this.bulletFrames.push(colFrames);
     }
 
-    // Convenient mappings for player shots (reusing same atlas source!)
     this.playerBulletFrames = [
       this.bulletFrames[1][4], // Normal -> cyan rice
       this.bulletFrames[3][7], // Homing -> pink star
@@ -653,7 +1399,7 @@ export class PixiDanmakuRenderer {
    */
   private buildPickupAndSparkAtlas(): void {
     const cell = 36;
-    const totalCols = 5 + BULLET_COLORS.length; // 5 pickups + 9 spark colors
+    const totalCols = 5 + BULLET_COLORS.length;
     const canvas = document.createElement('canvas');
     canvas.width = totalCols * cell;
     canvas.height = cell;
@@ -742,7 +1488,6 @@ export class PixiDanmakuRenderer {
     drawBox(PickupKind.LifeFrag, '#ec4899', '#fbcfe8', '♥', 'heart');
     drawBox(PickupKind.BombFrag, '#10b981', '#a7f3d0', 'B', 'star');
 
-    // Sparks (cols 5..13)
     for (let i = 0; i < BULLET_COLORS.length; i++) {
       const col = 5 + i;
       const cx = col * cell + cell * 0.5;
@@ -787,6 +1532,209 @@ export class PixiDanmakuRenderer {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Zero-404 Manifest Loaders (Stage Backgrounds, Spellcard Mandala, Bosses)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Loads ./backgrounds/manifest.json ONCE — zero 404s; keeps procedural fallback until WebP decodes.
+   */
+  private loadBackgroundManifestOnce(): void {
+    if (this.bgManifestRequested) return;
+    this.bgManifestRequested = true;
+    fetch('./backgrounds/manifest.json', { cache: 'no-cache' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: BackgroundManifest | null) => {
+        if (this.destroyed) return;
+        this.bgManifest = json ?? {};
+        if (this.bgManifest.spellcard) {
+          this.loadSpellMandalaWebp(this.bgManifest.spellcard);
+        }
+        if (this.currentStageIndex > 0) {
+          this.requestStageWebp(this.currentStageIndex);
+        }
+      })
+      .catch(() => {
+        this.bgManifest = {};
+      });
+  }
+
+  private loadSpellMandalaWebp(url: string): void {
+    if (this.spellMandalaLoading || this.spellMandalaWebpTexture) return;
+    this.spellMandalaLoading = true;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (this.destroyed) return;
+      const tex = new Texture({
+        source: new ImageSource({ resource: img, scaleMode: 'linear' }),
+      });
+      this.spellMandalaWebpTexture = tex;
+      this.spellMandalaLoading = false;
+      this.applySpellMandalaTexture(tex);
+    };
+    img.onerror = () => {
+      this.spellMandalaLoading = false;
+    };
+    img.src = url;
+  }
+
+  private applySpellMandalaTexture(tex: Texture): void {
+    this.spellMandalaSprite.texture = tex;
+    const minDim = Math.max(1, Math.min(tex.width, tex.height));
+    const scale = SPELL_MANDALA_TARGET_SIZE / minDim;
+    this.spellMandalaSprite.scale.set(scale);
+  }
+
+  private requestStageWebp(stageIndex: number): void {
+    if (
+      this.stageWebpTextures.has(stageIndex) ||
+      this.stageWebpLoading.has(stageIndex)
+    ) {
+      return;
+    }
+    const url = this.bgManifest?.stages?.[String(stageIndex)];
+    if (!url) return;
+
+    this.stageWebpLoading.add(stageIndex);
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (this.destroyed) return;
+      const tex = new Texture({
+        source: new ImageSource({ resource: img, scaleMode: 'linear' }),
+      });
+      this.stageWebpTextures.set(stageIndex, tex);
+      this.stageWebpLoading.delete(stageIndex);
+      if (this.currentStageIndex === stageIndex) {
+        this.applyStageBackdropTexture(tex, `webp:${stageIndex}`);
+      }
+    };
+    img.onerror = () => {
+      this.stageWebpLoading.delete(stageIndex);
+    };
+    img.src = url;
+  }
+
+  private applyStageBackdropTexture(tex: Texture, key: string): void {
+    if (this.appliedBgKey === key) return;
+    this.appliedBgKey = key;
+
+    const w = Math.max(1, tex.width);
+    const h = Math.max(1, tex.height);
+    const scale = BG_TARGET_WIDTH / w;
+    // Slight 0.1% vertical pad prevents bilinear hairline seams between mirrored tiles
+    const scaleY = scale * 1.001;
+    this.bgTileHeight = Math.max(PLAYFIELD_HEIGHT, h * scale);
+
+    this.bgTileA.texture = tex;
+    this.bgTileB.texture = tex;
+    this.bgTileA.scale.set(scale, scaleY);
+    this.bgTileB.scale.set(scale, -scaleY);
+  }
+
+  /**
+   * Ensures the current stage has a seamlessly mirrorable backdrop texture
+   * (procedural fallback immediately, upgraded seamlessly when stage WebP finishes loading).
+   */
+  private ensureStageBackdrop(stage: DanmakuStageDef): void {
+    if (this.currentStageId !== stage.id) {
+      this.currentStageId = stage.id;
+      this.currentStageIndex = stage.index;
+
+      // Tint Layer 2 atmospheric parallax motes to stage accent glow
+      const glowHex = parseHexColor(stage.theme.accentGlow, 0xfde68a);
+      for (let i = 0; i < this.motes.length; i++) {
+        this.motes[i].sprite.tint = glowHex;
+      }
+
+      // Immediately apply cached WebP if ready, otherwise procedural fallback + async load
+      const cachedWebp = this.stageWebpTextures.get(stage.index);
+      if (cachedWebp) {
+        this.applyStageBackdropTexture(cachedWebp, `webp:${stage.index}`);
+      } else {
+        let fallback = this.stageProceduralTextures.get(stage.id);
+        if (!fallback) {
+          fallback = this.bakeProceduralStageFallback(stage);
+          this.stageProceduralTextures.set(stage.id, fallback);
+        }
+        this.applyStageBackdropTexture(fallback, `proc:${stage.id}`);
+        this.requestStageWebp(stage.index);
+      }
+    } else if (
+      this.appliedBgKey !== `webp:${stage.index}` &&
+      this.stageWebpTextures.has(stage.index)
+    ) {
+      const webp = this.stageWebpTextures.get(stage.index);
+      if (webp) {
+        this.applyStageBackdropTexture(webp, `webp:${stage.index}`);
+      }
+    }
+  }
+
+  /**
+   * Pre-bakes a crisp 624×1066 vertical-symmetric stage fallback texture ONCE per stage
+   * so mirrored vertical parallax works cleanly before the WebP decodes.
+   */
+  private bakeProceduralStageFallback(stage: DanmakuStageDef): Texture {
+    const w = BG_TARGET_WIDTH;
+    const h = 1066;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      // Vertically symmetric gradient so mirrored top/bottom seams match seamlessly
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, stage.theme.bgTop);
+      grad.addColorStop(0.5, stage.theme.bgBottom);
+      grad.addColorStop(1, stage.theme.bgTop);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle central vertical corridor glow
+      const cx = w * 0.5;
+      const corridor = ctx.createLinearGradient(0, 0, w, 0);
+      corridor.addColorStop(0, 'rgba(0,0,0,0.28)');
+      corridor.addColorStop(0.5, `${stage.theme.accentGlow}22`);
+      corridor.addColorStop(1, 'rgba(0,0,0,0.28)');
+      ctx.fillStyle = corridor;
+      ctx.fillRect(0, 0, w, h);
+
+      // Crisp baked architectural guide grid
+      ctx.strokeStyle = `${stage.theme.gridColor}40`;
+      ctx.lineWidth = 1;
+      for (let x = 44; x < w; x += 54) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, h);
+        ctx.stroke();
+      }
+      for (let y = 0; y <= h; y += 54) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+
+      // Baked star/dust specks
+      ctx.fillStyle = 'rgba(255,255,255,0.26)';
+      for (let i = 0; i < 80; i++) {
+        const sx = (i * 197 + stage.index * 53) % w;
+        const sy = (i * 311 + stage.index * 91) % h;
+        const sr = i % 3 === 0 ? 1.6 : 0.9;
+        ctx.beginPath();
+        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      void cx;
+    }
+
+    return new Texture({
+      source: new CanvasSource({ resource: canvas, scaleMode: 'linear' }),
+    });
+  }
+
   /**
    * Loads ./sprites/bosses/manifest.json ONCE — zero 404s when custom CEO sprites are absent!
    */
@@ -829,7 +1777,6 @@ export class PixiDanmakuRenderer {
       return;
     }
 
-    // Immediate crisp placeholder while webp decodes
     const fallback = this.createProceduralPlayerFallback(charId);
     this.playerTextureCache.set(charId, fallback);
     this.applyPlayerTexture(fallback);
@@ -883,7 +1830,6 @@ export class PixiDanmakuRenderer {
   private ensureBossTexture(boss: RenderBossState): void {
     const key = boss.spriteKey || boss.id;
 
-    // 1. Custom sprite from manifest.json if listed
     const manifestUrl = this.bossManifest?.[key];
     if (manifestUrl) {
       const custom = this.customBossTextures.get(key);
@@ -911,7 +1857,6 @@ export class PixiDanmakuRenderer {
       }
     }
 
-    // 2. Stylized anime-emblem CEO Boss silhouette fallback (zero 404s!)
     const procKey = `proc:${boss.id}`;
     if (this.currentBossKey === procKey) return;
     this.currentBossKey = procKey;
@@ -950,7 +1895,6 @@ export class PixiDanmakuRenderer {
 
     ctx.translate(size * 0.5, size * 0.5);
 
-    // Subtle dark aura medallion behind silhouette
     const halo = ctx.createRadialGradient(0, 0, 12, 0, 0, 74);
     halo.addColorStop(0, `${accentCss}88`);
     halo.addColorStop(0.65, `${primaryCss}44`);
@@ -965,7 +1909,6 @@ export class PixiDanmakuRenderer {
 
     switch (bossId) {
       case 'jensen_huang': {
-        // Black leather jacket V-collar + glowing emerald GPU silicon core crest
         ctx.fillStyle = '#0f172a';
         ctx.strokeStyle = '#4ade80';
         ctx.lineWidth = 3.5;
@@ -980,7 +1923,6 @@ export class PixiDanmakuRenderer {
         ctx.fill();
         ctx.stroke();
 
-        // Leather lapels
         ctx.fillStyle = '#1e293b';
         ctx.beginPath();
         ctx.moveTo(-36, -14);
@@ -993,7 +1935,6 @@ export class PixiDanmakuRenderer {
         ctx.closePath();
         ctx.fill();
 
-        // Glowing GPU core die in center
         ctx.fillStyle = '#22c55e';
         ctx.fillRect(-16, -16, 32, 32);
         ctx.strokeStyle = '#fef08a';
@@ -1007,7 +1948,6 @@ export class PixiDanmakuRenderer {
       }
 
       case 'mark_zuckerberg': {
-        // Neon VR Dome + Infinity Meta Visor crest
         ctx.fillStyle = '#0c1b3a';
         ctx.strokeStyle = '#38bdf8';
         ctx.lineWidth = 3.5;
@@ -1016,7 +1956,6 @@ export class PixiDanmakuRenderer {
         ctx.fill();
         ctx.stroke();
 
-        // Infinity Meta ribbon
         ctx.strokeStyle = '#22d3ee';
         ctx.lineWidth = 7;
         ctx.beginPath();
@@ -1027,7 +1966,6 @@ export class PixiDanmakuRenderer {
         ctx.bezierCurveTo(-4, 22, -28, 22, -28, 0);
         ctx.stroke();
 
-        // White glowing visor highlight
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 2.5;
         ctx.stroke();
@@ -1035,7 +1973,6 @@ export class PixiDanmakuRenderer {
       }
 
       case 'elon_musk': {
-        // X-Starship Citadel Emblem: twin crimson fins + razor silver X
         ctx.fillStyle = '#18181b';
         ctx.strokeStyle = '#f97316';
         ctx.lineWidth = 3;
@@ -1052,7 +1989,6 @@ export class PixiDanmakuRenderer {
         ctx.fill();
         ctx.stroke();
 
-        // Bold glowing X blades
         ctx.strokeStyle = '#f8fafc';
         ctx.lineWidth = 7;
         ctx.beginPath();
@@ -1069,7 +2005,6 @@ export class PixiDanmakuRenderer {
       }
 
       case 'sam_altman': {
-        // Glowing white 6-fold geometric Open Knot bloom
         ctx.fillStyle = '#0f172a';
         ctx.strokeStyle = '#e2e8f0';
         ctx.lineWidth = 3;
@@ -1096,7 +2031,6 @@ export class PixiDanmakuRenderer {
       }
 
       case 'dario_amodei': {
-        // Radiant Terracotta & Champagne-Gold Constitutional Starburst Halo
         ctx.fillStyle = '#241410';
         ctx.strokeStyle = '#fb923c';
         ctx.lineWidth = 3.5;
@@ -1105,7 +2039,6 @@ export class PixiDanmakuRenderer {
         ctx.fill();
         ctx.stroke();
 
-        // 8-ray Constitutional starburst
         ctx.strokeStyle = '#fde68a';
         ctx.lineWidth = 4.5;
         for (let i = 0; i < 8; i++) {
@@ -1118,7 +2051,6 @@ export class PixiDanmakuRenderer {
           ctx.stroke();
         }
 
-        // Inner ivory core seal
         ctx.fillStyle = '#fff7ed';
         ctx.beginPath();
         ctx.arc(0, 0, 14, 0, Math.PI * 2);
@@ -1135,60 +2067,16 @@ export class PixiDanmakuRenderer {
     });
   }
 
-  private ensureStageBackdrop(stage: DanmakuStageDef): void {
-    if (this.currentStageId === stage.id) return;
-    this.currentStageId = stage.id;
-
-    if (this.backdropTexture) {
-      this.backdropTexture.destroy(true);
-      this.backdropTexture = null;
-    }
-
-    const canvas = document.createElement('canvas');
-    canvas.width = PLAYFIELD_WIDTH;
-    canvas.height = PLAYFIELD_HEIGHT;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      const grad = ctx.createLinearGradient(0, 0, 0, PLAYFIELD_HEIGHT);
-      grad.addColorStop(0, stage.theme.bgTop);
-      grad.addColorStop(1, stage.theme.bgBottom);
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, PLAYFIELD_WIDTH, PLAYFIELD_HEIGHT);
-
-      // Subtle radial atmospheric glow at top-center
-      const glow = ctx.createRadialGradient(
-        PLAYFIELD_WIDTH * 0.5,
-        150,
-        20,
-        PLAYFIELD_WIDTH * 0.5,
-        150,
-        360,
-      );
-      glow.addColorStop(0, `${stage.theme.accentGlow}33`);
-      glow.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = glow;
-      ctx.fillRect(0, 0, PLAYFIELD_WIDTH, PLAYFIELD_HEIGHT);
-
-      // Crisp background star/dust specks (baked once)
-      ctx.fillStyle = 'rgba(255,255,255,0.22)';
-      for (let i = 0; i < 65; i++) {
-        const sx = ((i * 197 + stage.index * 53) % PLAYFIELD_WIDTH);
-        const sy = ((i * 311 + stage.index * 91) % PLAYFIELD_HEIGHT);
-        const sr = (i % 3 === 0 ? 1.6 : 0.9);
-        ctx.beginPath();
-        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    this.backdropTexture = new Texture({
-      source: new CanvasSource({ resource: canvas }),
-    });
-    this.bgBackdropSprite.texture = this.backdropTexture;
-  }
+  // ---------------------------------------------------------------------------
+  // Per-Frame Render Loop (ZERO per-frame Graphics rebuilds except single overlayGfx)
+  // ---------------------------------------------------------------------------
 
   public render(frame: DanmakuRenderFrame): void {
     if (!this.renderer || this.destroyed) return;
+
+    const rawDt = frame.elapsed - this.lastElapsed;
+    const dt = rawDt >= 0 && rawDt < 0.25 ? rawDt : 1 / 60;
+    this.lastElapsed = frame.elapsed;
 
     this.ensureStageBackdrop(frame.stage);
     this.ensurePlayerTexture(frame.player.charId);
@@ -1197,13 +2085,14 @@ export class PixiDanmakuRenderer {
     this.worldLayer.x = Math.max(-2, Math.min(2, frame.shakeX));
     this.worldLayer.y = Math.max(-2, Math.min(2, frame.shakeY));
 
-    this.drawScrollingThemeBg(frame);
-    this.drawPocLine(frame);
-    this.drawPrincessCage(frame);
-    this.drawBossAndMagicCircle(frame);
-    this.drawMinions(frame);
-    this.drawBombEffect(frame);
-    this.drawPlayer(frame);
+    this.updateParallaxBackground(frame, dt);
+    this.updateSpellCardMandala(frame, dt);
+    this.updatePocLine(frame);
+    this.updatePrincessCage(frame);
+    const bossY = this.updateBossAndMagicCircle(frame);
+    this.updateMinions(frame);
+    this.updateDynamicOverlay(frame, bossY);
+    this.updatePlayer(frame);
 
     // High-throughput ParticleContainers
     this.syncPlayerBullets(frame.playerBullets, frame.playerBulletAlpha);
@@ -1212,386 +2101,432 @@ export class PixiDanmakuRenderer {
     this.syncSparks(frame.sparks);
 
     // Hitbox dot ALWAYS on top of bullets
-    this.drawHitboxOverlay(frame);
+    this.updateHitboxSprite(frame);
 
     this.renderer.render(this.stageRoot);
   }
 
-  private drawScrollingThemeBg(frame: DanmakuRenderFrame): void {
-    const g = this.bgThemeGraphics;
-    g.clear();
+  /**
+   * Layer 1 (mirrored vertical parallax stage backdrop + ±10px horizontal sway)
+   * & Layer 2 (28 fast-drifting atmospheric parallax motes).
+   */
+  private updateParallaxBackground(frame: DanmakuRenderFrame, dt: number): void {
+    // Subtle ±10px horizontal parallax sway tracking player X
+    const targetSway = -((frame.player.x / PLAYFIELD_WIDTH) - 0.5) * 20;
+    this.bgSwayX += (targetSway - this.bgSwayX) * Math.min(1, dt * 6);
+    const centerX = PLAYFIELD_WIDTH * 0.5 + this.bgSwayX;
 
-    const style = frame.stage.theme.scrollStyle;
-    const gridHex = parseHexColor(frame.stage.theme.gridColor, 0x38bdf8);
-    const glowHex = parseHexColor(frame.stage.theme.accentGlow, 0xfde68a);
-    const scroll = frame.scrollY;
+    // Seamless mirrored vertical scroll (period = 2 * tileH; A normal, B vertically flipped)
+    const tileH = this.bgTileHeight;
+    const period = tileH * 2;
+    const offset = (((frame.scrollY * 0.65) % period) + period) % period;
 
-    if (style === 'foundry') {
-      // GPU silicon wafer scrolling circuit grid
-      const spacing = 50;
-      const offsetY = scroll % spacing;
-      g.setStrokeStyle({ width: 1, color: gridHex, alpha: 0.24 });
-      for (let x = 0; x <= PLAYFIELD_WIDTH; x += spacing) {
-        g.moveTo(x, 0).lineTo(x, PLAYFIELD_HEIGHT);
-      }
-      for (let y = -spacing + offsetY; y <= PLAYFIELD_HEIGHT + spacing; y += spacing) {
-        g.moveTo(0, y).lineTo(PLAYFIELD_WIDTH, y);
-      }
-      g.stroke();
+    let yATop = offset;
+    if (yATop >= PLAYFIELD_HEIGHT) yATop -= period;
 
-      // Silicon bus nodes
-      const nodeSpace = 100;
-      const nodeOff = (scroll * 1.4) % nodeSpace;
-      g.setStrokeStyle({ width: 1.5, color: glowHex, alpha: 0.16 });
-      for (let y = -nodeSpace + nodeOff; y <= PLAYFIELD_HEIGHT + nodeSpace; y += nodeSpace) {
-        g.rect(72, y, 48, 28);
-        g.rect(PLAYFIELD_WIDTH - 120, y + 36, 48, 28);
-      }
-      g.stroke();
-    } else if (style === 'metaverse') {
-      // Perspective VR horizon grid + floating hexagons
-      const cy = PLAYFIELD_HEIGHT * 0.32;
-      const cx = PLAYFIELD_WIDTH * 0.5;
-      g.setStrokeStyle({ width: 1, color: gridHex, alpha: 0.26 });
-      for (let i = -6; i <= 6; i++) {
-        g.moveTo(cx + i * 26, 0).lineTo(cx + i * 115, PLAYFIELD_HEIGHT);
-      }
-      const step = 48;
-      const off = scroll % step;
-      for (let y = -step + off; y <= PLAYFIELD_HEIGHT + step; y += step) {
-        g.moveTo(0, y).lineTo(PLAYFIELD_WIDTH, y);
-      }
-      g.stroke();
+    let yBTop = (offset + tileH) % period;
+    if (yBTop >= PLAYFIELD_HEIGHT) yBTop -= period;
 
-      // Drifting holo-hexagons
-      g.setStrokeStyle({ width: 1.4, color: glowHex, alpha: 0.2 });
-      const hexStep = 140;
-      const hexOff = (scroll * 0.8) % hexStep;
-      for (let i = 0; i < 6; i++) {
-        const hx = i % 2 === 0 ? 110 : PLAYFIELD_WIDTH - 110;
-        const hy = ((i * hexStep + hexOff) % (PLAYFIELD_HEIGHT + 120)) - 60;
-        this.strokePolygon(g, hx, hy, 26, 6, frame.elapsed * 0.3 + i);
-      }
-      g.stroke();
-      void cy;
-    } else if (style === 'starship') {
-      // Launchpad orbital speed lines + twin gantry columns
-      const step = 64;
-      const off = (scroll * 1.6) % step;
-      g.setStrokeStyle({ width: 1.5, color: gridHex, alpha: 0.26 });
-      g.moveTo(56, 0).lineTo(56, PLAYFIELD_HEIGHT);
-      g.moveTo(PLAYFIELD_WIDTH - 56, 0).lineTo(PLAYFIELD_WIDTH - 56, PLAYFIELD_HEIGHT);
-      for (let y = -step + off; y <= PLAYFIELD_HEIGHT + step; y += step) {
-        g.moveTo(20, y).lineTo(56, y + 24);
-        g.moveTo(PLAYFIELD_WIDTH - 20, y).lineTo(PLAYFIELD_WIDTH - 56, y + 24);
-      }
-      g.stroke();
+    this.bgTileA.x = centerX;
+    this.bgTileA.y = yATop + tileH * 0.5;
+    this.bgTileB.x = centerX;
+    this.bgTileB.y = yBTop + tileH * 0.5;
 
-      // Parallax warp stars
-      const starOff = (scroll * 2.2) % PLAYFIELD_HEIGHT;
-      g.setStrokeStyle({ width: 1.2, color: glowHex, alpha: 0.3 });
-      for (let i = 0; i < 24; i++) {
-        const sx = (i * 89 + 41) % (PLAYFIELD_WIDTH - 140) + 70;
-        const sy = ((i * 137 + starOff) % PLAYFIELD_HEIGHT);
-        g.moveTo(sx, sy).lineTo(sx, sy + 16);
-      }
-      g.stroke();
-    } else if (style === 'tower') {
-      // Open Knot Tower concentric geometric portals & rising light beams
-      const cx = PLAYFIELD_WIDTH * 0.5;
-      const off = (scroll * 0.9) % 120;
-      g.setStrokeStyle({ width: 1.2, color: gridHex, alpha: 0.22 });
-      for (let r = 80; r <= 340; r += 65) {
-        g.circle(cx, 260, r + Math.sin(frame.elapsed * 0.6 + r) * 6);
-      }
-      for (let y = -120 + off; y <= PLAYFIELD_HEIGHT + 120; y += 120) {
-        g.moveTo(0, y).lineTo(PLAYFIELD_WIDTH, y);
-      }
-      g.stroke();
-    } else {
-      // Stage 5 Constitutional Sanctuary: cathedral gothic arches + golden motes
-      const archStep = 136;
-      const off = (scroll * 0.75) % archStep;
-      g.setStrokeStyle({ width: 1.4, color: gridHex, alpha: 0.28 });
-      for (let y = -archStep + off; y <= PLAYFIELD_HEIGHT + archStep; y += archStep) {
-        g.moveTo(40, y).quadraticCurveTo(PLAYFIELD_WIDTH * 0.5, y - 55, PLAYFIELD_WIDTH - 40, y);
-      }
-      g.moveTo(88, 0).lineTo(88, PLAYFIELD_HEIGHT);
-      g.moveTo(PLAYFIELD_WIDTH - 88, 0).lineTo(PLAYFIELD_WIDTH - 88, PLAYFIELD_HEIGHT);
-      g.stroke();
+    // Layer 2: Atmospheric foreground parallax motes (1.6×–2.4× faster drift)
+    const wrapH = PLAYFIELD_HEIGHT + 32;
+    const wrapW = PLAYFIELD_WIDTH + 32;
+    const scrollY = frame.scrollY;
+    const elapsed = frame.elapsed;
+    const swayOffset = this.bgSwayX * 1.6;
 
-      // Drifting sanctuary gold dust
-      g.fillStyle = { color: glowHex, alpha: 0.25 };
-      for (let i = 0; i < 18; i++) {
-        const mx = (i * 73 + Math.sin(frame.elapsed + i) * 18 + PLAYFIELD_WIDTH) % PLAYFIELD_WIDTH;
-        const my = (i * 97 + scroll * 0.6) % PLAYFIELD_HEIGHT;
-        g.circle(mx, my, 2.2);
-      }
-      g.fill();
-    }
-
-    // Spell Card dark contrast veil so bullets POP with crystal clarity
-    const veil = this.spellVeilGraphics;
-    veil.clear();
-    if (frame.boss && frame.boss.isSpell) {
-      const accent = parseHexColor(frame.boss.accentColor, 0xfde68a);
-      veil.rect(0, 0, PLAYFIELD_WIDTH, PLAYFIELD_HEIGHT).fill({
-        color: 0x050510,
-        alpha: 0.36,
-      });
-      veil.setStrokeStyle({ width: 1.2, color: accent, alpha: 0.14 });
-      this.strokePolygon(
-        veil,
-        PLAYFIELD_WIDTH * 0.5,
-        PLAYFIELD_HEIGHT * 0.45,
-        245,
-        6,
-        frame.elapsed * 0.18,
-      );
-      this.strokePolygon(
-        veil,
-        PLAYFIELD_WIDTH * 0.5,
-        PLAYFIELD_HEIGHT * 0.45,
-        245,
-        6,
-        -frame.elapsed * 0.18 + Math.PI / 6,
-      );
-      veil.stroke();
+    for (let i = 0; i < this.motes.length; i++) {
+      const m = this.motes[i];
+      const y = (((m.baseY + scrollY * m.speedMult) % wrapH) + wrapH) % wrapH - 16;
+      const rawX =
+        m.baseX + Math.sin(elapsed * m.swayFreq + m.phase) * m.swayAmp + swayOffset;
+      const x = (((rawX + 16) % wrapW) + wrapW) % wrapW - 16;
+      m.sprite.x = x;
+      m.sprite.y = y;
     }
   }
 
-  private drawPocLine(frame: DanmakuRenderFrame): void {
-    const g = this.pocLineGraphics;
-    g.clear();
-    const nearTop = frame.player.y < 235;
-    const alpha = nearTop ? 0.38 : 0.14;
-    g.setStrokeStyle({ width: 1, color: 0xfde68a, alpha });
-    for (let x = 14; x < PLAYFIELD_WIDTH - 14; x += 22) {
-      g.moveTo(x, 170).lineTo(x + 10, 170);
+  /**
+   * Boss Spell Card rotating brass astrolabe mandala (spellcard_bg.webp) + dark contrast scrim.
+   */
+  private updateSpellCardMandala(frame: DanmakuRenderFrame, dt: number): void {
+    const isSpell = Boolean(frame.boss && !frame.boss.defeated && frame.boss.isSpell);
+    const targetAlpha = isSpell ? 0.84 : 0;
+
+    this.spellMandalaAlpha +=
+      (targetAlpha - this.spellMandalaAlpha) * Math.min(1, dt * 4.5);
+
+    if (this.spellMandalaAlpha < 0.005 && targetAlpha === 0) {
+      this.spellMandalaAlpha = 0;
+      this.spellMandalaSprite.visible = false;
+      this.spellContrastScrimSprite.visible = false;
+      return;
     }
-    g.stroke();
+
+    this.spellMandalaSprite.visible = true;
+    this.spellMandalaSprite.alpha = this.spellMandalaAlpha;
+    this.spellMandalaSprite.rotation += 0.22 * dt;
+
+    this.spellContrastScrimSprite.visible = true;
+    const norm = this.spellMandalaAlpha / 0.84;
+    this.spellContrastScrimSprite.alpha =
+      norm * (0.28 + Math.sin(frame.elapsed * 2.4) * 0.035);
   }
 
-  private drawPrincessCage(frame: DanmakuRenderFrame): void {
+  private updatePocLine(frame: DanmakuRenderFrame): void {
+    this.pocLineSprite.alpha = frame.player.y < 235 ? 0.42 : 0.15;
+  }
+
+  private updatePrincessCage(frame: DanmakuRenderFrame): void {
     const show = frame.stage.index === 5 && !frame.princessCageBroken;
     this.cageContainer.visible = show;
     if (!show) return;
 
-    const cx = PLAYFIELD_WIDTH * 0.5;
-    const cy = 62 + Math.sin(frame.elapsed * 2.1) * 5;
-    this.cageContainer.x = cx;
-    this.cageContainer.y = cy;
-
-    const g = this.cageGraphics;
-    g.clear();
-    // Translucent cyan-gold crystal prison dome
-    g.circle(0, 0, 36).fill({ color: 0x38bdf8, alpha: 0.16 });
-    g.setStrokeStyle({ width: 2, color: 0x67e8f9, alpha: 0.85 });
-    this.strokePolygon(g, 0, 0, 38, 6, frame.elapsed * 0.4);
-    g.stroke();
-
-    g.setStrokeStyle({ width: 1.4, color: 0xfde68a, alpha: 0.65 });
-    this.strokePolygon(g, 0, 0, 44, 6, -frame.elapsed * 0.25);
-    g.stroke();
+    this.cageContainer.x = PLAYFIELD_WIDTH * 0.5;
+    this.cageContainer.y = 62 + Math.sin(frame.elapsed * 2.1) * 5;
+    const pulseScale = 0.54 + Math.sin(frame.elapsed * 2.6) * 0.025;
+    this.cageGlowSprite.scale.set(pulseScale);
+    this.cageGlowSprite.alpha = 0.84 + Math.sin(frame.elapsed * 3.4) * 0.12;
+    this.cageGlowSprite.rotation = Math.sin(frame.elapsed * 1.1) * 0.05;
   }
 
-  private drawBossAndMagicCircle(frame: DanmakuRenderFrame): void {
-    const magic = this.bossMagicGraphics;
-    const ring = this.bossHpRingGraphics;
-    const markerG = this.bossMarkerGraphics;
-    magic.clear();
-    ring.clear();
-    markerG.clear();
-
+  private updateBossAndMagicCircle(frame: DanmakuRenderFrame): number {
     const boss = frame.boss;
     if (!boss || boss.defeated) {
       this.bossContainer.visible = false;
+      this.bossMagicSprite.visible = false;
       this.bossMarkerContainer.visible = false;
-      return;
+      return 0;
     }
 
     this.ensureBossTexture(boss);
+    const bossY = boss.y + Math.sin(frame.elapsed * 3.1) * 3.5;
+
     this.bossContainer.visible = true;
     this.bossContainer.x = boss.x;
-    this.bossContainer.y = boss.y + Math.sin(frame.elapsed * 3.1) * 3.5;
+    this.bossContainer.y = bossY;
     this.bossSprite.tint = boss.hitFlash > 0 ? 0xffd1d1 : 0xffffff;
 
-    // Rotating glowing Boss Spell Card magic circle
+    // Rotating glowing Boss magic circle — single Sprite, ZERO Graphics.clear()!
     const accentHex = parseHexColor(boss.accentColor, 0xfde68a);
-    const magicR = boss.isSpell ? 76 + Math.sin(frame.elapsed * 4) * 4 : 58;
-    const magicAlpha = boss.isSpell ? 0.62 : 0.34;
-    magic.setStrokeStyle({ width: 2, color: accentHex, alpha: magicAlpha });
-    magic.circle(boss.x, boss.y, magicR);
-    magic.circle(boss.x, boss.y, magicR * 0.78);
-    this.strokePolygon(magic, boss.x, boss.y, magicR * 0.92, 6, frame.elapsed * 0.85);
-    this.strokePolygon(magic, boss.x, boss.y, magicR * 0.92, 6, -frame.elapsed * 0.65 + Math.PI / 6);
-    magic.stroke();
+    const magicRadius = boss.isSpell ? 78 + Math.sin(frame.elapsed * 4) * 4 : 60;
+    this.bossMagicSprite.visible = true;
+    this.bossMagicSprite.x = boss.x;
+    this.bossMagicSprite.y = bossY;
+    this.bossMagicSprite.rotation = frame.elapsed * (boss.isSpell ? 0.9 : 0.6);
+    this.bossMagicSprite.scale.set(magicRadius / 112);
+    this.bossMagicSprite.tint = accentHex;
+    this.bossMagicSprite.alpha = boss.isSpell ? 0.72 : 0.38;
 
-    // Circular Boss HP Ring directly around the boss!
-    const hpRatio = boss.maxHp > 0 ? Math.max(0, Math.min(1, boss.hp / boss.maxHp)) : 0;
-    const ringR = 52;
-    ring.setStrokeStyle({ width: 5, color: 0x0f172a, alpha: 0.68 });
-    ring.circle(0, 0, ringR);
-    ring.stroke();
-
-    if (hpRatio > 0) {
-      const startAngle = -Math.PI * 0.5;
-      const endAngle = startAngle + Math.PI * 2 * hpRatio;
-      const ringColor = boss.isSpell ? 0xfbbf24 : 0x38bdf8;
-      ring.setStrokeStyle({ width: 3.8, color: ringColor, alpha: 0.95 });
-      ring.arc(0, 0, ringR, startAngle, endAngle);
-      ring.stroke();
-    }
-
-    // Bottom-edge ▼ BOSS indicator
+    // Bottom-edge ▼ BOSS indicator pill — single pre-baked Sprite + cached Text
     this.bossMarkerContainer.visible = true;
-    const clampedX = Math.max(26, Math.min(PLAYFIELD_WIDTH - 26, boss.x));
-    if (this.bossMarkerText) {
-      this.bossMarkerText.x = clampedX;
-    }
-    markerG.roundRect(clampedX - 28, PLAYFIELD_HEIGHT - 16, 56, 15, 4).fill({
-      color: 0x1c1917,
-      alpha: 0.78,
-    });
-    markerG
-      .roundRect(clampedX - 28, PLAYFIELD_HEIGHT - 16, 56, 15, 4)
-      .stroke({ width: 1, color: accentHex, alpha: 0.75 });
+    this.bossMarkerContainer.x = Math.max(
+      34,
+      Math.min(PLAYFIELD_WIDTH - 34, boss.x),
+    );
+    this.bossMarkerBgSprite.tint = accentHex;
+
+    return bossY;
   }
 
-  private drawMinions(frame: DanmakuRenderFrame): void {
-    const g = this.minionGraphics;
-    g.clear();
+  /**
+   * Renders up to 64 active minions using pre-allocated Sprites & pre-baked kind textures.
+   * ZERO Graphics.clear() calls!
+   */
+  private updateMinions(frame: DanmakuRenderFrame): void {
     const list = frame.minions;
-    for (let i = 0; i < list.length; i++) {
-      const m = list[i];
-      const col = m.hitFlash > 0 ? 0xffffff : m.colorHex;
-      const r = m.radius;
+    const count = Math.min(list.length, MINION_SPRITE_CAP);
+    let hpBarIdx = 0;
 
-      // Subtle glowing halo
-      g.circle(m.x, m.y, r + 5).fill({ color: m.colorHex, alpha: 0.22 });
+    for (let i = 0; i < count; i++) {
+      const m = list[i];
+      const sp = this.minionSprites[i];
+      sp.visible = true;
+      sp.x = m.x;
+      sp.y = m.y;
+
+      const targetTex = this.minionTextures[m.kind] ?? this.minionTextures.drone;
+      if (sp.texture !== targetTex) {
+        sp.texture = targetTex;
+      }
+
+      const baseR = m.kind === 'midboss' ? 30 : 20;
+      sp.scale.set(m.radius / baseR);
+      sp.tint = m.hitFlash > 0 ? 0xffffff : m.colorHex;
 
       if (m.kind === 'midboss') {
-        this.fillPolygon(g, m.x, m.y, r, 6, m.age * 1.4, col, 0.95);
-        g.setStrokeStyle({ width: 2.5, color: 0xfef08a, alpha: 0.95 });
-        this.strokePolygon(g, m.x, m.y, r + 4, 6, -m.age * 1.1);
-        g.stroke();
-      } else if (m.kind === 'firewall') {
-        g.roundRect(m.x - r, m.y - r * 0.75, r * 2, r * 1.5, 5).fill({
-          color: col,
-          alpha: 0.92,
-        });
-        g.roundRect(m.x - r, m.y - r * 0.75, r * 2, r * 1.5, 5).stroke({
-          width: 2,
-          color: 0xffffff,
-          alpha: 0.85,
-        });
+        sp.rotation = m.age * 1.4;
       } else if (m.kind === 'turret') {
-        this.fillPolygon(g, m.x, m.y, r, 4, Math.PI * 0.25 + m.age * 0.8, col, 0.94);
-        g.circle(m.x, m.y, r * 0.42).fill({ color: 0xffffff, alpha: 0.95 });
+        sp.rotation = Math.PI * 0.25 + m.age * 0.8;
+      } else if (m.kind === 'crawler') {
+        sp.rotation = Math.sin(m.age * 4) * 0.18;
       } else {
-        // drone / crawler
-        this.fillPolygon(g, m.x, m.y, r, 3, Math.PI * 0.5, col, 0.94);
-        g.circle(m.x, m.y - 1, r * 0.38).fill({ color: 0xffffff, alpha: 0.95 });
+        sp.rotation = 0;
       }
 
-      // Tiny HP bar for tough minions / midboss
-      if (m.maxHp >= 60 && m.hp < m.maxHp) {
-        const bw = r * 2.2;
-        const ratio = Math.max(0, m.hp / m.maxHp);
-        g.rect(m.x - bw * 0.5, m.y - r - 9, bw, 3.5).fill({
-          color: 0x09090b,
-          alpha: 0.75,
-        });
-        g.rect(m.x - bw * 0.5, m.y - r - 9, bw * ratio, 3.5).fill({
-          color: 0xfbbf24,
-          alpha: 0.95,
-        });
+      // Tiny HP bar for tough minions / midboss using pre-allocated Texture.WHITE sprites
+      if (m.maxHp >= 60 && m.hp < m.maxHp && hpBarIdx < MINION_HP_BAR_CAP) {
+        const slot = this.minionHpBars[hpBarIdx++];
+        const bw = m.radius * 2.2;
+        const ratio = Math.max(0, Math.min(1, m.hp / m.maxHp));
+        const bx = m.x - bw * 0.5;
+        const by = m.y - m.radius - 9;
+
+        slot.bg.visible = true;
+        slot.bg.x = bx;
+        slot.bg.y = by;
+        slot.bg.width = bw;
+        slot.bg.height = 3.5;
+
+        slot.fill.visible = true;
+        slot.fill.x = bx;
+        slot.fill.y = by;
+        slot.fill.width = Math.max(1, bw * ratio);
+        slot.fill.height = 3.5;
+      }
+    }
+
+    for (let i = count; i < MINION_SPRITE_CAP; i++) {
+      this.minionSprites[i].visible = false;
+    }
+    for (let i = hpBarIdx; i < MINION_HP_BAR_CAP; i++) {
+      this.minionHpBars[i].bg.visible = false;
+      this.minionHpBars[i].fill.visible = false;
+    }
+  }
+
+  /**
+   * The ONLY PIXI.Graphics object redrawn on demand:
+   *  1) Boss circular HP arc (only when boss is active)
+   *  2) Active Bomb expanding shockwave ring (only when bomb.active)
+   *  3) Warning telegraph laser lines & active beam flashes (only when warningLasers non-empty)
+   * Skips redrawing entirely when none of the 3 are active!
+   */
+  private updateDynamicOverlay(frame: DanmakuRenderFrame, bossY: number): void {
+    const boss = frame.boss && !frame.boss.defeated ? frame.boss : null;
+    const bombActive = frame.bomb.active;
+    const lasers = frame.warningLasers;
+    const hasLasers = Boolean(lasers && lasers.length > 0);
+
+    if (!boss && !bombActive && !hasLasers) {
+      this.overlayGfx.visible = false;
+      return;
+    }
+
+    const g = this.overlayGfx;
+    g.visible = true;
+    g.clear();
+
+    // 1. Boss circular HP arc
+    if (boss) {
+      const hpRatio =
+        boss.maxHp > 0 ? Math.max(0, Math.min(1, boss.hp / boss.maxHp)) : 0;
+      const ringR = 52;
+      g.setStrokeStyle({ width: 5, color: 0x0f172a, alpha: 0.68 });
+      g.circle(boss.x, bossY, ringR);
+      g.stroke();
+
+      if (hpRatio > 0) {
+        const startAngle = -Math.PI * 0.5;
+        const endAngle = startAngle + Math.PI * 2 * hpRatio;
+        const ringColor = boss.isSpell ? 0xfbbf24 : 0x38bdf8;
+        g.setStrokeStyle({ width: 3.8, color: ringColor, alpha: 0.95 });
+        g.moveTo(
+          boss.x + Math.cos(startAngle) * ringR,
+          bossY + Math.sin(startAngle) * ringR,
+        );
+        g.arc(boss.x, bossY, ringR, startAngle, endAngle);
+        g.stroke();
+      }
+    }
+
+    // 2. Active Bomb expanding shockwave ring
+    if (bombActive) {
+      const { x, y, radius, alpha, colorHex } = frame.bomb;
+      g.circle(x, y, radius).fill({ color: colorHex, alpha: alpha * 0.16 });
+      g.setStrokeStyle({ width: 5, color: colorHex, alpha: alpha * 0.9 });
+      g.circle(x, y, radius);
+      g.stroke();
+
+      g.setStrokeStyle({ width: 2.5, color: 0xffffff, alpha: alpha * 0.95 });
+      g.circle(x, y, Math.max(10, radius - 10));
+      this.strokePolygon(g, x, y, radius * 0.78, 8, frame.elapsed * 2.2);
+      g.stroke();
+    }
+
+    // 3. Warning Lasers (0..0.72 pulsing telegraph lines, 0.72..1.0 white-core laser beams)
+    if (lasers && lasers.length > 0) {
+      for (let i = 0; i < lasers.length; i++) {
+        const laser = lasers[i];
+        const dx = laser.x2 - laser.x1;
+        const dy = laser.y2 - laser.y1;
+        const len = Math.hypot(dx, dy);
+        if (len < 1) continue;
+
+        if (laser.progress < 0.72) {
+          const t = Math.max(0, laser.progress / 0.72);
+          const pulse =
+            0.45 + 0.55 * Math.abs(Math.sin(frame.elapsed * 26 + i * 1.1));
+
+          // Soft colored telegraph bloom
+          g.setStrokeStyle({
+            width: Math.max(3, laser.width * 0.36),
+            color: laser.colorHex,
+            alpha: 0.2 * pulse,
+          });
+          g.moveTo(laser.x1, laser.y1).lineTo(laser.x2, laser.y2);
+          g.stroke();
+
+          // Animated marching-dash warning line
+          const ux = dx / len;
+          const uy = dy / len;
+          const step = 24;
+          const dash = 12;
+          const phase = (frame.elapsed * 120) % step;
+          g.setStrokeStyle({
+            width: 1.8,
+            color: laser.colorHex,
+            alpha: 0.55 + 0.4 * pulse,
+          });
+          for (let d = -phase; d < len; d += step) {
+            const s0 = Math.max(0, d);
+            const s1 = Math.min(len, d + dash);
+            if (s1 > s0) {
+              g.moveTo(laser.x1 + ux * s0, laser.y1 + uy * s0).lineTo(
+                laser.x1 + ux * s1,
+                laser.y1 + uy * s1,
+              );
+            }
+          }
+          g.stroke();
+
+          // Crisp thin white telegraph centerline intensifying near fire
+          g.setStrokeStyle({
+            width: 1,
+            color: 0xffffff,
+            alpha: (0.25 + 0.55 * t) * pulse,
+          });
+          g.moveTo(laser.x1, laser.y1).lineTo(laser.x2, laser.y2);
+          g.stroke();
+        } else {
+          // Active beam flash (progress >= 0.72)
+          const beamT = Math.min(1, (laser.progress - 0.72) / 0.28);
+          const env =
+            beamT < 0.22 ? 1 : Math.max(0, 1 - (beamT - 0.22) / 0.78);
+          const w = Math.max(4, laser.width) * (0.85 + 0.3 * env);
+
+          // Outer colored bloom
+          g.setStrokeStyle({
+            width: w * 1.9,
+            color: laser.colorHex,
+            alpha: 0.32 * env,
+          });
+          g.moveTo(laser.x1, laser.y1).lineTo(laser.x2, laser.y2);
+          g.stroke();
+
+          // Vivid colored beam body
+          g.setStrokeStyle({
+            width: w,
+            color: laser.colorHex,
+            alpha: 0.92 * env,
+          });
+          g.moveTo(laser.x1, laser.y1).lineTo(laser.x2, laser.y2);
+          g.stroke();
+
+          // Pure white hot core
+          g.setStrokeStyle({
+            width: Math.max(2, w * 0.46),
+            color: 0xffffff,
+            alpha: 0.98 * env,
+          });
+          g.moveTo(laser.x1, laser.y1).lineTo(laser.x2, laser.y2);
+          g.stroke();
+
+          // Bright muzzle flare
+          g.circle(laser.x1, laser.y1, w * 0.75).fill({
+            color: 0xffffff,
+            alpha: 0.9 * env,
+          });
+        }
       }
     }
   }
 
-  private drawBombEffect(frame: DanmakuRenderFrame): void {
-    const g = this.bombGraphics;
-    g.clear();
-    if (!frame.bomb.active) return;
-
-    const { x, y, radius, alpha, colorHex } = frame.bomb;
-    g.circle(x, y, radius).fill({ color: colorHex, alpha: alpha * 0.16 });
-    g.setStrokeStyle({ width: 5, color: colorHex, alpha: alpha * 0.9 });
-    g.circle(x, y, radius);
-    g.stroke();
-
-    g.setStrokeStyle({ width: 2.5, color: 0xffffff, alpha: alpha * 0.95 });
-    g.circle(x, y, Math.max(10, radius - 10));
-    this.strokePolygon(g, x, y, radius * 0.78, 8, frame.elapsed * 2.2);
-    g.stroke();
-  }
-
-  private drawPlayer(frame: DanmakuRenderFrame): void {
+  private updatePlayer(frame: DanmakuRenderFrame): void {
     const p = frame.player;
-    const focusG = this.playerFocusGraphics;
-    const optG = this.playerOptionsGraphics;
-    focusG.clear();
-    optG.clear();
-
     this.playerContainer.visible = p.alive;
     if (!p.alive) return;
 
     this.playerContainer.x = p.x;
     this.playerContainer.y = p.y;
 
-    // Invulnerability flicker
     const blink =
       p.invulnSec > 0 && Math.floor(frame.elapsed * 20) % 2 === 0 ? 0.45 : 1.0;
     this.playerSprite.alpha = blink;
 
     const accentHex = parseHexColor(p.accentColor, 0xa78bfa);
 
-    // Focus rotating rune circle around player
-    if (p.focused) {
-      focusG.setStrokeStyle({ width: 1.6, color: accentHex, alpha: 0.75 });
-      focusG.circle(0, 0, 26);
-      this.strokePolygon(focusG, 0, 0, 26, 6, frame.elapsed * 2.1);
-      focusG.stroke();
-      focusG.setStrokeStyle({ width: 1.1, color: 0xffffff, alpha: 0.55 });
-      this.strokePolygon(focusG, 0, 0, 20, 6, -frame.elapsed * 2.6);
-      focusG.stroke();
-    }
-
-    // Deathbomb warning pulse ring
+    // Pre-baked rotating focus aura ring (also handles deathbomb warning pulse)
     if (p.deathbombSec > 0) {
-      focusG.setStrokeStyle({ width: 3, color: 0xff3b5c, alpha: 0.95 });
-      focusG.circle(0, 0, 34);
-      focusG.stroke();
-    }
-
-    // Orbiting Option Satellites
-    for (let i = 0; i < p.optionPositions.length; i++) {
-      const opt = p.optionPositions[i];
-      const ox = opt.x - p.x;
-      const oy = opt.y - p.y;
-      optG.circle(ox, oy, 8.5).fill({ color: accentHex, alpha: 0.32 });
-      optG.circle(ox, oy, 5.2).fill({ color: accentHex, alpha: 0.92 });
-      optG.circle(ox, oy, 2.6).fill({ color: 0xffffff, alpha: 1 });
-    }
-  }
-
-  private drawHitboxOverlay(frame: DanmakuRenderFrame): void {
-    const g = this.hitboxOverlayGraphics;
-    g.clear();
-    const p = frame.player;
-    if (!p.alive) return;
-
-    // Always draw subtle core indicator; full crisp 2.5px hitbox dot + halo when focused
-    if (p.focused) {
-      g.circle(p.x, p.y, 6.2).fill({ color: 0xff2d55, alpha: 0.42 });
-      g.circle(p.x, p.y, 4.2).fill({ color: 0xff2d55, alpha: 0.95 });
-      g.circle(p.x, p.y, 2.5).fill({ color: 0xffffff, alpha: 1 });
+      this.focusRingSprite.visible = true;
+      this.focusRingSprite.tint = 0xff3b5c;
+      this.focusRingSprite.alpha = 0.96;
+      const pulse = 0.92 + Math.sin(frame.elapsed * 30) * 0.08;
+      this.focusRingSprite.scale.set(pulse);
+      this.focusRingSprite.rotation = -frame.elapsed * 4.5;
+    } else if (p.focused) {
+      this.focusRingSprite.visible = true;
+      this.focusRingSprite.tint = accentHex;
+      this.focusRingSprite.alpha = 0.78;
+      this.focusRingSprite.scale.set(0.74);
+      this.focusRingSprite.rotation = frame.elapsed * 2.1;
     } else {
-      g.circle(p.x, p.y, 3.0).fill({ color: 0xff2d55, alpha: 0.55 });
-      g.circle(p.x, p.y, 1.8).fill({ color: 0xffffff, alpha: 0.85 });
+      this.focusRingSprite.visible = false;
+    }
+
+    // Pre-allocated pool of 6 option satellite Sprites
+    const optCount = Math.min(p.optionPositions.length, OPTION_ORB_CAP);
+    for (let i = 0; i < OPTION_ORB_CAP; i++) {
+      const orb = this.optionOrbSprites[i];
+      if (i < optCount) {
+        const opt = p.optionPositions[i];
+        orb.visible = true;
+        orb.x = opt.x - p.x;
+        orb.y = opt.y - p.y;
+        orb.rotation = frame.elapsed * 3.2 + i * 1.05;
+        orb.tint = accentHex;
+      } else {
+        orb.visible = false;
+      }
     }
   }
+
+  private updateHitboxSprite(frame: DanmakuRenderFrame): void {
+    const p = frame.player;
+    if (!p.alive) {
+      this.hitboxDotSprite.visible = false;
+      return;
+    }
+
+    this.hitboxDotSprite.visible = true;
+    this.hitboxDotSprite.x = p.x;
+    this.hitboxDotSprite.y = p.y;
+    if (p.focused) {
+      this.hitboxDotSprite.scale.set(0.66);
+      this.hitboxDotSprite.alpha = 1.0;
+    } else {
+      this.hitboxDotSprite.scale.set(0.44);
+      this.hitboxDotSprite.alpha = 0.72;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // High-Throughput ParticleContainer Syncs
+  // ---------------------------------------------------------------------------
 
   private syncEnemyBullets(pool: EnemyBulletPool): void {
     const container = this.enemyBulletContainer;
@@ -1737,40 +2672,36 @@ export class PixiDanmakuRenderer {
     }
   }
 
-  private fillPolygon(
-    g: Graphics,
-    cx: number,
-    cy: number,
-    r: number,
-    sides: number,
-    rotation: number,
-    color: number,
-    alpha: number,
-  ): void {
-    const pts: number[] = [];
-    for (let i = 0; i < sides; i++) {
-      const a = rotation + (i * Math.PI * 2) / sides;
-      pts.push(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
-    }
-    g.poly(pts, true).fill({ color, alpha });
-  }
-
   public destroy(): void {
     this.destroyed = true;
-    this.backdropTexture?.destroy(true);
-    this.backdropTexture = null;
+
+    for (const tex of this.prebakedTextures) tex.destroy(true);
+    this.prebakedTextures = [];
+
+    for (const tex of this.stageProceduralTextures.values()) tex.destroy(true);
+    this.stageProceduralTextures.clear();
+
+    for (const tex of this.stageWebpTextures.values()) tex.destroy(true);
+    this.stageWebpTextures.clear();
+
+    this.spellMandalaWebpTexture?.destroy(true);
+    this.spellMandalaWebpTexture = null;
+
     this.bulletAtlasSource?.destroy();
     this.bulletAtlasSource = null;
     this.pickupAtlasSource?.destroy();
     this.pickupAtlasSource = null;
+
     for (const tex of this.playerTextureCache.values()) tex.destroy(true);
     this.playerTextureCache.clear();
     for (const tex of this.customBossTextures.values()) tex.destroy(true);
     this.customBossTextures.clear();
     for (const tex of this.proceduralBossTextures.values()) tex.destroy(true);
     this.proceduralBossTextures.clear();
+
     this.deepseekTexture?.destroy(true);
     this.deepseekTexture = null;
+
     this.stageRoot.destroy({ children: true });
     if (this.renderer) {
       this.renderer.destroy(true);

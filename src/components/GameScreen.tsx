@@ -7,6 +7,7 @@ import type {
   ShotTypeId,
 } from '../types/danmaku';
 import { PRINCESS_DEEPSEEK } from '../data/characters';
+import { VICTORY_ENDINGS } from '../data/dialogues';
 import { DANMAKU_STAGES, DIFFICULTIES, getStageByIndex } from '../data/stages';
 import { DanmakuEngine } from '../engine/DanmakuEngine';
 import { useI18n } from '../i18n/I18nContext';
@@ -209,6 +210,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
   const currentStageDef = getStageByIndex(hud.stageIndex);
   const diffDef = DIFFICULTIES[difficulty];
+  const victoryEnding = VICTORY_ENDINGS[character.id] ?? VICTORY_ENDINGS.gemini;
   const boss = hud.boss;
   const bossHpPct =
     boss && boss.maxHp > 0
@@ -681,7 +683,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           aria-modal="true"
           aria-label="Princess DeepSeek Rescued"
         >
-          <div className="dk-ornate-card dk-modal-card dk-modal-card--wide">
+          <div
+            className="dk-ornate-card dk-modal-card dk-modal-card--wide"
+            style={{ maxHeight: '92vh', overflowY: 'auto' }}
+          >
             <div className="dk-victory-hero">
               <span className={`dk-diff-pill dk-diff-pill--${difficulty}`}>
                 ♛ {pick(diffDef.name)} ·{' '}
@@ -700,29 +705,80 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 />
               </div>
 
-              <h2 className="dk-modal-title" style={{ fontSize: '1.68rem' }}>
-                {pick({
-                  'zh-TW': '✦ DeepSeek 公主救援成功！✦',
-                  en: '✦ PRINCESS DEEPSEEK RESCUED! ✦',
-                  ja: '✦ DeepSeek姫 救出成功！ ✦',
-                })}
+              <h2 className="dk-modal-title" style={{ fontSize: '1.5rem' }}>
+                {pick(victoryEnding.headline)}
               </h2>
 
-              <p
+              <div
                 style={{
-                  margin: 0,
-                  fontSize: '0.9rem',
-                  lineHeight: 1.55,
-                  color: 'var(--dk-parchment-muted)',
-                  maxWidth: '46ch',
+                  width: '100%',
+                  display: 'grid',
+                  gap: '8px',
+                  textAlign: 'left',
                 }}
               >
-                {pick({
-                  'zh-TW': `「謝謝妳，${pick(character.name)}！多虧妳衝破五大巨頭 CEO 的重重彈幕，星界開源之光終於再次照亮萬神殿！」`,
-                  en: `"Thank you, ${pick(character.name)}! Thanks to your dazzling flight through all five CEOs' Spell Cards, the azure light of open weights shines across the Pantheon once more!"`,
-                  ja: `「ありがとう、${pick(character.name)}！5人のCEOたちの弾幕を突破してくれたおかげで、星界にオープンソースの蒼い光が戻ったわ！」`,
-                })}
-              </p>
+                <div
+                  style={{
+                    padding: '9px 12px',
+                    borderRadius: '10px',
+                    background: 'rgba(13, 10, 28, 0.82)',
+                    border: `1px solid ${character.primaryColor}66`,
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: '0.74rem',
+                      fontWeight: 700,
+                      letterSpacing: '0.06em',
+                      color: character.primaryColor,
+                      marginBottom: '4px',
+                    }}
+                  >
+                    ✦ {pick(character.name)}
+                  </div>
+                  <p
+                    style={{
+                      margin: 0,
+                      fontSize: '0.84rem',
+                      lineHeight: 1.5,
+                      color: 'var(--dk-parchment)',
+                    }}
+                  >
+                    {pick(victoryEnding.speech)}
+                  </p>
+                </div>
+
+                <div
+                  style={{
+                    padding: '9px 12px',
+                    borderRadius: '10px',
+                    background: 'rgba(10, 18, 36, 0.84)',
+                    border: `1px solid ${PRINCESS_DEEPSEEK.primaryColor}66`,
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: '0.74rem',
+                      fontWeight: 700,
+                      letterSpacing: '0.06em',
+                      color: PRINCESS_DEEPSEEK.primaryColor,
+                      marginBottom: '4px',
+                    }}
+                  >
+                    ♛ {pick(PRINCESS_DEEPSEEK.name)}
+                  </div>
+                  <p
+                    style={{
+                      margin: 0,
+                      fontSize: '0.84rem',
+                      lineHeight: 1.5,
+                      color: 'var(--dk-parchment-muted)',
+                    }}
+                  >
+                    {pick(victoryEnding.deepseekReply)}
+                  </p>
+                </div>
+              </div>
             </div>
 
             <div className="dk-victory-stats">

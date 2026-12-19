@@ -1,4 +1,5 @@
 import { CHARACTER_MAP } from '../data/characters';
+import { getMatchupIntro, getMatchupOutro } from '../data/dialogues';
 import {
   DANMAKU_STAGES,
   DIFFICULTIES,
@@ -7,7 +8,9 @@ import {
 } from '../data/stages';
 import { danmakuAudio } from '../systems/audio';
 import type {
+  BossCeoId,
   BossHudSnapshot,
+  BulletColorId,
   CutInEvent,
   DanmakuHudSnapshot,
   DanmakuStageDef,
@@ -15,6 +18,7 @@ import type {
   DifficultyId,
   PlayableCharacterDef,
   PlayableGirlId,
+  RenderWarningLaser,
   ShotTypeId,
   StageWaveDef,
 } from '../types/danmaku';
@@ -48,11 +52,69 @@ import {
 
 const FIXED_DT = 1 / 60;
 const MAX_STEPS = 4;
+const MAX_WARNING_LASERS = 36;
 const PLAYER_HITBOX_R = 2.5;
 const PLAYER_GRAZE_R = 18;
 const POC_LINE_Y = 170;
 const DEATHBOMB_WINDOW_SEC = 0.135; // 8 frames @ 60Hz
 const EXTEND_SCORE_THRESHOLDS = [2_500_000, 7_500_000, 15_000_000, 30_000_000];
+
+function mapHexToBulletColor(hex: number): BulletColorId {
+  const r = (hex >> 16) & 0xff;
+  const g = (hex >> 8) & 0xff;
+  const b = hex & 0xff;
+  let bestIdx = 4; // cyan default
+  let bestDist = Infinity;
+  for (let i = 0; i < BULLET_COLOR_HEX.length; i++) {
+    const ch = BULLET_COLOR_HEX[i];
+    const dr = r - ((ch >> 16) & 0xff);
+    const dg = g - ((ch >> 8) & 0xff);
+    const db = b - (ch & 0xff);
+    const d = dr * dr + dg * dg + db * db;
+    if (d < bestDist) {
+      bestDist = d;
+      bestIdx = i;
+    }
+  }
+  const palette: BulletColorId[] = [
+    'red',
+    'orange',
+    'gold',
+    'green',
+    'cyan',
+    'blue',
+    'purple',
+    'pink',
+    'white',
+  ];
+  return palette[bestIdx] ?? 'cyan';
+}
+
+function pointToSegmentDistSq(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-6) {
+    const ex = px - x1;
+    const ey = py - y1;
+    return ex * ex + ey * ey;
+  }
+  let t = ((px - x1) * dx + (py - y1) * dy) / lenSq;
+  if (t < 0) t = 0;
+  else if (t > 1) t = 1;
+  const cx = x1 + t * dx;
+  const cy = y1 + t * dy;
+  const ex = px - cx;
+  const ey = py - cy;
+  return ex * ex + ey * ey;
+}
 
 export interface DanmakuRunEndResult {
   status: 'victory' | 'gameover';
@@ -85,9 +147,20 @@ export interface DanmakuDebugApi {
   stressBullets: (count: number) => number;
   skipToBoss: () => void;
   advanceDialogue: () => void;
+  getCurrentDialogue: () => {
+    mode: 'none' | 'intro' | 'outro';
+    characterId: PlayableGirlId;
+    bossId: BossCeoId;
+    index: number;
+    total: number;
+    line: DialogueLine | null;
+    queue: DialogueLine[];
+  };
   triggerBomb: () => boolean;
   defeatCurrentPhase: () => void;
   jumpStage: (idx: 1 | 2 | 3 | 4 | 5) => void;
+  setInvincible: (enabled: boolean) => void;
+  getPhaseCount: () => number;
 }
 
 declare global {
@@ -126,6 +199,19 @@ interface ActiveBossState {
   introDone: boolean;
 }
 
+interface ActiveWarningLaser {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  colorHex: number;
+  width: number;
+  elapsed: number;
+  duration: number;
+  fired: boolean;
+  grazed: boolean;
+}
+
 export class DanmakuEngine {
   private readonly options: DanmakuEngineOptions;
   private readonly character: PlayableCharacterDef;
@@ -162,6 +248,10 @@ export class DanmakuEngine {
   private spawnedWaveIndices = new Set<number>();
   private minions: MinionEntity[] = [];
   private boss: ActiveBossState | null = null;
+  private warningLasers: ActiveWarningLaser[] = [];
+  private renderWarningLasers: RenderWarningLaser[] = [];
+  private hitstopSec = 0;
+  private debugInvincible = false;
   private stageBannerTimer = 0;
   private stageClearDelay = 0;
   private princessCageBroken = false;
@@ -301,6 +391,8 @@ export class DanmakuEngine {
     this.playerY = PLAYFIELD_HEIGHT - 110;
     this.invulnSec = 3.0;
     this.deathbombSec = 0;
+    this.hitstopSec = 0;
+    this.warningLasers.length = 0;
     this.paused = false;
     this.cancelBulletsToFaith(PLAYFIELD_WIDTH * 0.5, PLAYFIELD_HEIGHT * 0.5, 1000, false);
     this.lastFrameMs = performance.now();
@@ -348,6 +440,7 @@ export class DanmakuEngine {
     ) || 0xc084fc;
     this.invulnSec = Math.max(this.invulnSec, shotProfile.bombDurationSec);
     this.shakeTimer = 0.34;
+    this.warningLasers.length = 0;
 
     if (this.boss && !this.boss.defeated) {
       this.boss.spellFailed = true;
@@ -383,6 +476,8 @@ export class DanmakuEngine {
     this.spawnedWaveIndices.clear();
     this.minions = [];
     this.boss = null;
+    this.warningLasers.length = 0;
+    this.hitstopSec = 0;
     this.dialogueMode = 'none';
     this.dialogueQueue = [];
     this.dialogueIdx = 0;
@@ -403,6 +498,7 @@ export class DanmakuEngine {
 
     // Convert leftover stage bullets into Faith pickups for crisp transition
     this.cancelBulletsToFaith(PLAYFIELD_WIDTH * 0.5, PLAYFIELD_HEIGHT * 0.5, 1000, true);
+    this.warningLasers.length = 0;
     this.minions = [];
 
     const diff = DIFFICULTIES[this.difficulty];
@@ -428,8 +524,9 @@ export class DanmakuEngine {
 
     void danmakuAudio.playBgm(this.stage.bgmBossId);
 
-    if (this.stage.introDialogue.length > 0) {
-      this.startDialogue('intro', this.stage.introDialogue);
+    const introLines = getMatchupIntro(this.character.id, this.stage.bossId);
+    if (introLines.length > 0) {
+      this.startDialogue('intro', introLines);
     } else {
       this.beginBossPhase(0);
     }
@@ -509,10 +606,13 @@ export class DanmakuEngine {
     const bx = this.boss.x;
     const by = this.boss.y;
 
+    this.warningLasers.length = 0;
+    this.hitstopSec = 0.1;
     this.cancelBulletsToFaith(bx, by, 1000, true);
-    this.spawnBurstSparks(bx, by, 26, 'gold');
+    this.spawnBurstSparks(bx, by, 32, 'gold');
+    this.spawnBurstSparks(bx, by, 16, 'cyan');
     danmakuAudio.playEnemyDie();
-    this.shakeTimer = 0.24;
+    this.shakeTimer = 0.28;
 
     if (phase.isSpell) {
       const captured = capturedByDamage && !this.boss.spellFailed;
@@ -536,16 +636,23 @@ export class DanmakuEngine {
       this.spellToastTimer = 2.4;
     }
 
-    // Drop generous phase-break pickups
-    for (let i = 0; i < 8; i++) {
-      const ang = (i / 8) * Math.PI * 2;
+    // Celebratory shower of auto-collecting Power / Point / Faith pickups on phase break
+    for (let i = 0; i < 16; i++) {
+      const ang = (i / 16) * Math.PI * 2;
+      const ringR = 24 + (i % 2) * 16;
+      const kind =
+        i % 4 === 0
+          ? PickupKind.Power
+          : i % 4 === 3
+            ? PickupKind.Faith
+            : PickupKind.Point;
       this.pickups.spawn(
-        bx + Math.cos(ang) * 24,
-        by + Math.sin(ang) * 18,
-        i % 3 === 0 ? PickupKind.Power : PickupKind.Point,
-        Math.cos(ang) * 70,
-        -110 + Math.sin(ang) * 40,
-        false,
+        bx + Math.cos(ang) * ringR,
+        by + Math.sin(ang) * ringR,
+        kind,
+        Math.cos(ang) * 95,
+        -115 + Math.sin(ang) * 55,
+        true,
       );
     }
 
@@ -563,6 +670,7 @@ export class DanmakuEngine {
     const bx = this.boss.x;
     const by = this.boss.y;
 
+    this.warningLasers.length = 0;
     this.cancelBulletsToFaith(bx, by, 1000, true);
     this.spawnBurstSparks(bx, by, 40, 'cyan');
     this.addScore(Math.round(250_000 * this.stage.index * DIFFICULTIES[this.difficulty].scoreMul));
@@ -587,8 +695,9 @@ export class DanmakuEngine {
       this.spawnBurstSparks(PLAYFIELD_WIDTH * 0.5, 62, 36, 'cyan');
     }
 
-    if (this.stage.outroDialogue.length > 0) {
-      this.startDialogue('outro', this.stage.outroDialogue);
+    const outroLines = getMatchupOutro(this.character.id, this.stage.bossId);
+    if (outroLines.length > 0) {
+      this.startDialogue('outro', outroLines);
     } else if (this.stage.index < 5) {
       this.status = 'stage_clear';
       this.stageClearDelay = 1.45;
@@ -630,8 +739,16 @@ export class DanmakuEngine {
   private loop = (nowMs: number): void => {
     if (this.destroyed) return;
 
-    const rawDt = Math.max(0, Math.min(0.1, (nowMs - this.lastFrameMs) / 1000));
+    let rawDt = Math.max(0, Math.min(0.1, (nowMs - this.lastFrameMs) / 1000));
     this.lastFrameMs = nowMs;
+
+    // Snap normal 60Hz VSync rAF jitter (14.5ms..18.8ms) to exact FIXED_DT (1/60s)
+    // to eliminate 0-step / 2-step micro-stutter oscillation on 60Hz displays while
+    // keeping 120Hz/144Hz monitors running smoothly via the accumulator.
+    if (rawDt >= 0.0145 && rawDt <= 0.0188) {
+      rawDt = FIXED_DT;
+    }
+
     if (rawDt > 0.0005) {
       const instFps = Math.min(120, 1 / rawDt);
       this.fps = this.fps * 0.9 + instFps * 0.1;
@@ -640,9 +757,9 @@ export class DanmakuEngine {
     if (!this.paused) {
       this.accumulator += rawDt;
       let steps = 0;
-      while (this.accumulator >= FIXED_DT && steps < MAX_STEPS) {
+      while (this.accumulator + 1e-6 >= FIXED_DT && steps < MAX_STEPS) {
         this.stepSimulation(FIXED_DT);
-        this.accumulator -= FIXED_DT;
+        this.accumulator = Math.max(0, this.accumulator - FIXED_DT);
         steps += 1;
       }
       if (steps >= MAX_STEPS) {
@@ -653,7 +770,7 @@ export class DanmakuEngine {
     this.renderFrame();
 
     this.hudTimer += rawDt;
-    if (this.hudTimer >= 0.05) {
+    if (this.hudTimer >= 0.125) {
       this.hudTimer = 0;
       this.emitHudNow();
     }
@@ -718,6 +835,13 @@ export class DanmakuEngine {
       return;
     }
 
+    // Brief crisp hitstop freeze on Boss phase break (keeps sparks & shake alive!)
+    if (this.hitstopSec > 0) {
+      this.hitstopSec = Math.max(0, this.hitstopSec - dt);
+      this.stepSparks(dt);
+      return;
+    }
+
     // Active combat simulation
     this.stepPlayerTimersAndShooting(dt);
     this.stepBombWave(dt);
@@ -725,6 +849,7 @@ export class DanmakuEngine {
     this.stepMinions(dt);
     this.stepBoss(dt);
     this.stepPlayerBullets(dt);
+    this.stepWarningLasers(dt);
     this.stepEnemyBulletsAndCollisions(dt);
   }
 
@@ -1198,6 +1323,7 @@ export class DanmakuEngine {
         bossId: this.stage.bossId,
         stageIndex: this.stage.index,
         rng: this.rng,
+        emitWarningLaser: this.emitWarningLaser,
       });
     }
 
@@ -1352,12 +1478,125 @@ export class DanmakuEngine {
     return Number.isFinite(bestD2) ? { x: bestX, y: bestY } : null;
   }
 
+  private emitWarningLaser = (
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    colorHex: number,
+    width = 10,
+    durationSec = 1.35,
+  ): void => {
+    const clampedDur = Math.max(0.45, durationSec);
+    if (this.warningLasers.length >= MAX_WARNING_LASERS) {
+      this.warningLasers.shift();
+    }
+    this.warningLasers.push({
+      x1,
+      y1,
+      x2,
+      y2,
+      colorHex,
+      width,
+      elapsed: 0,
+      duration: clampedDur,
+      fired: false,
+      grazed: false,
+    });
+  };
+
+  private stepWarningLasers(dt: number): void {
+    const lasers = this.warningLasers;
+    if (lasers.length === 0) return;
+
+    const px = this.playerX;
+    const py = this.playerY;
+    let canHitPlayer =
+      this.playerAlive &&
+      !this.debugInvincible &&
+      this.invulnSec <= 0 &&
+      this.deathbombSec <= 0 &&
+      !this.bombActive;
+    const canGraze = this.playerAlive && !this.bombActive;
+    const diffScoreMul = DIFFICULTIES[this.difficulty].scoreMul;
+
+    let i = 0;
+    while (i < lasers.length) {
+      const laser = lasers[i];
+      laser.elapsed += dt;
+      if (laser.elapsed >= laser.duration) {
+        const last = lasers.length - 1;
+        if (i !== last) {
+          lasers[i] = lasers[last];
+        }
+        lasers.pop();
+        continue;
+      }
+
+      const progress = laser.elapsed / laser.duration;
+
+      // At 0.72 progress, discharge a crisp high-speed needle volley along the laser vector
+      if (!laser.fired && progress >= 0.72) {
+        laser.fired = true;
+        const ang = Math.atan2(laser.y2 - laser.y1, laser.x2 - laser.x1);
+        const col = mapHexToBulletColor(laser.colorHex);
+        const muzzleX = Math.max(4, Math.min(PLAYFIELD_WIDTH - 4, laser.x1));
+        const muzzleY = Math.max(4, Math.min(PLAYFIELD_HEIGHT - 4, laser.y1));
+        for (let k = 0; k < 4; k++) {
+          this.enemyBullets.spawnPolar(
+            muzzleX + Math.cos(ang) * (k * 14),
+            muzzleY + Math.sin(ang) * (k * 14),
+            440 + k * 55,
+            ang,
+            4.6,
+            'needle',
+            col,
+          );
+        }
+        this.spawnBurstSparks(muzzleX, muzzleY, 5, col);
+      }
+
+      // Active lethal beam flash check during 0.72..0.95 progress
+      if (progress >= 0.72 && progress <= 0.95) {
+        const distSq = pointToSegmentDistSq(
+          px,
+          py,
+          laser.x1,
+          laser.y1,
+          laser.x2,
+          laser.y2,
+        );
+        if (canHitPlayer) {
+          const hitR = PLAYER_HITBOX_R + Math.max(3, laser.width * 0.34);
+          if (distSq <= hitR * hitR) {
+            canHitPlayer = false;
+            this.onPlayerHit();
+          }
+        }
+        if (canGraze && !laser.grazed) {
+          const grazeR = PLAYER_GRAZE_R + Math.max(4, laser.width * 0.45);
+          if (distSq <= grazeR * grazeR) {
+            laser.grazed = true;
+            this.graze += 2;
+            this.pointValue += 500;
+            this.addScore(Math.round(1000 * diffScoreMul));
+            danmakuAudio.playGraze();
+            this.spawnBurstSparks(px, py, 4, 'white');
+          }
+        }
+      }
+
+      i += 1;
+    }
+  }
+
   private stepEnemyBulletsAndCollisions(dt: number): void {
     const eb = this.enemyBullets;
     const px = this.playerX;
     const py = this.playerY;
-    const canHitPlayer =
+    let canHitPlayer =
       this.playerAlive &&
+      !this.debugInvincible &&
       this.invulnSec <= 0 &&
       this.deathbombSec <= 0 &&
       !this.bombActive;
@@ -1445,6 +1684,7 @@ export class DanmakuEngine {
           const hitDist = PLAYER_HITBOX_R + effR;
           if (d2 <= hitDist * hitDist) {
             eb.removeAt(i);
+            canHitPlayer = false;
             this.onPlayerHit();
             continue;
           }
@@ -1756,6 +1996,35 @@ export class DanmakuEngine {
         }
       : null;
 
+    // Reuse renderWarningLasers slots in-place to avoid per-frame GC churn
+    const laserCount = this.warningLasers.length;
+    this.renderWarningLasers.length = laserCount;
+    for (let i = 0; i < laserCount; i++) {
+      const src = this.warningLasers[i];
+      const progress = Math.min(1, src.elapsed / Math.max(0.01, src.duration));
+      let dst = this.renderWarningLasers[i];
+      if (!dst) {
+        dst = {
+          x1: src.x1,
+          y1: src.y1,
+          x2: src.x2,
+          y2: src.y2,
+          colorHex: src.colorHex,
+          progress,
+          width: src.width,
+        };
+        this.renderWarningLasers[i] = dst;
+      } else {
+        dst.x1 = src.x1;
+        dst.y1 = src.y1;
+        dst.x2 = src.x2;
+        dst.y2 = src.y2;
+        dst.colorHex = src.colorHex;
+        dst.progress = progress;
+        dst.width = src.width;
+      }
+    }
+
     this.renderer.render({
       stage: this.stage,
       elapsed: this.elapsed,
@@ -1789,6 +2058,7 @@ export class DanmakuEngine {
         alpha: Math.max(0, 1 - this.bombElapsed / Math.max(0.01, this.bombDuration)),
         colorHex: this.bombColorHex,
       },
+      warningLasers: this.renderWarningLasers,
       princessCageBroken: this.princessCageBroken,
     });
   }
@@ -2029,6 +2299,18 @@ export class DanmakuEngine {
       advanceDialogue: () => {
         this.advanceDialogue();
       },
+      getCurrentDialogue: () => ({
+        mode: this.dialogueMode,
+        characterId: this.character.id,
+        bossId: this.stage.bossId,
+        index: this.dialogueIdx,
+        total: this.dialogueQueue.length,
+        line:
+          this.dialogueMode !== 'none'
+            ? (this.dialogueQueue[this.dialogueIdx] ?? null)
+            : null,
+        queue: [...this.dialogueQueue],
+      }),
       triggerBomb: () => this.triggerBomb(),
       defeatCurrentPhase: () => {
         if (this.dialogueMode !== 'none') {
@@ -2043,6 +2325,10 @@ export class DanmakuEngine {
       jumpStage: (idx: 1 | 2 | 3 | 4 | 5) => {
         this.beginStage(idx);
       },
+      setInvincible: (enabled: boolean) => {
+        this.debugInvincible = Boolean(enabled);
+      },
+      getPhaseCount: () => this.stage.phases.length,
     };
   }
 }
