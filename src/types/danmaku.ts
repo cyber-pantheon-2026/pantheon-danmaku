@@ -178,6 +178,9 @@ export interface DanmakuHudSnapshot {
   power: number; // 0..400 (displayed as 0.00..4.00, Lv.1..MAX)
   graze: number;
   pointValue: number;
+  /** Zero-Day Hacking research progress (0..100). At 100, Zero-Day Exploit Barrier activates! */
+  hackCharge: number;
+  hackBarrierActive: boolean;
   fps: number;
   bulletCount: number;
   backend: 'webgpu' | 'webgl' | 'canvas2d';
@@ -189,6 +192,7 @@ export interface DanmakuHudSnapshot {
   spellResultToast: { seq: number; captured: boolean; bonus: number } | null;
   powerUpToast?: { seq: number; level: number; isMax: boolean } | null;
   bombRewardToast?: { seq: number; bombs: number } | null;
+  hackBypassToast?: { seq: number } | null;
   bgmTitle: LocalizedText | null;
   paused: boolean;
   status: 'playing' | 'stage_clear' | 'victory' | 'gameover';

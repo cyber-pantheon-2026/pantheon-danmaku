@@ -70,6 +70,8 @@ export const BULLET_COLOR_HEX: readonly number[] = [
 export const BULLET_FLAG_ALIGN_VEL = 1 << 0;
 export const BULLET_FLAG_BOUNCE_SIDE = 1 << 1;
 export const BULLET_FLAG_BOUNCE_TOP = 1 << 2;
+/** When set and morphAt > 0, bullet pauses briefly and refracts its angle/speed at age >= morphAt */
+export const BULLET_FLAG_REFRACT = 1 << 3;
 
 export interface EnemyBulletSpawnOpts {
   ax?: number;
@@ -78,7 +80,16 @@ export interface EnemyBulletSpawnOpts {
   spin?: number;
   turnRate?: number;
   maxSpeed?: number;
+  /** Freeze-then-bloom countdown in seconds (bullet hovers & crystallizes before launching!) */
   delay?: number;
+  /** Optional mid-flight refraction age threshold in seconds */
+  morphAt?: number;
+  /** Angle delta (radians) applied when age crosses morphAt */
+  morphAngleDelta?: number;
+  /** Speed multiplier applied when age crosses morphAt (defaults to 1.0) */
+  morphSpeedMul?: number;
+  /** Optional post-refract turnRate override */
+  morphTurnRate?: number;
   flags?: number;
 }
 
@@ -101,6 +112,10 @@ export class EnemyBulletPool {
   public readonly turnRate = new Float32Array(MAX_BULLETS);
   public readonly maxSpeed = new Float32Array(MAX_BULLETS);
   public readonly delay = new Float32Array(MAX_BULLETS);
+  public readonly morphAt = new Float32Array(MAX_BULLETS);
+  public readonly morphAngleDelta = new Float32Array(MAX_BULLETS);
+  public readonly morphSpeedMul = new Float32Array(MAX_BULLETS);
+  public readonly morphTurnRate = new Float32Array(MAX_BULLETS);
   public readonly radius = new Float32Array(MAX_BULLETS);
   public readonly shape = new Uint8Array(MAX_BULLETS);
   public readonly color = new Uint8Array(MAX_BULLETS);
@@ -136,13 +151,20 @@ export class EnemyBulletPool {
     this.turnRate[i] = opts?.turnRate ?? 0;
     this.maxSpeed[i] = opts?.maxSpeed ?? 0;
     this.delay[i] = opts?.delay ?? 0;
+    this.morphAt[i] = opts?.morphAt ?? 0;
+    this.morphAngleDelta[i] = opts?.morphAngleDelta ?? 0;
+    this.morphSpeedMul[i] = opts?.morphSpeedMul ?? 1;
+    this.morphTurnRate[i] = opts?.morphTurnRate ?? 0;
     this.radius[i] = radius;
     this.shape[i] = shapeIdx;
     this.color[i] = colorIdx;
     this.grazed[i] = 0;
     this.age[i] = 0;
-    this.flags[i] =
-      opts?.flags ?? (opts?.spin ? 0 : BULLET_FLAG_ALIGN_VEL);
+    let baseFlags = opts?.flags ?? (opts?.spin ? 0 : BULLET_FLAG_ALIGN_VEL);
+    if ((opts?.morphAt ?? 0) > 0) {
+      baseFlags |= BULLET_FLAG_REFRACT;
+    }
+    this.flags[i] = baseFlags;
     this.active[i] = 1;
     return i;
   }
@@ -183,6 +205,10 @@ export class EnemyBulletPool {
       this.turnRate[i] = this.turnRate[last];
       this.maxSpeed[i] = this.maxSpeed[last];
       this.delay[i] = this.delay[last];
+      this.morphAt[i] = this.morphAt[last];
+      this.morphAngleDelta[i] = this.morphAngleDelta[last];
+      this.morphSpeedMul[i] = this.morphSpeedMul[last];
+      this.morphTurnRate[i] = this.morphTurnRate[last];
       this.radius[i] = this.radius[last];
       this.shape[i] = this.shape[last];
       this.color[i] = this.color[last];
@@ -287,6 +313,7 @@ export const enum PickupKind {
   LifeFrag = 3,
   BombFrag = 4,
   BigPower = 5,
+  HackShard = 6,
 }
 
 /**

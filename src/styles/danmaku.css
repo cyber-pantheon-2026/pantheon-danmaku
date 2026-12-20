@@ -29,7 +29,7 @@
   --dk-emerald: #6ee7b7;
   --dk-amber: #fbbf24;
 
-  --dk-font-display: 'Cormorant Garamond', 'Noto Serif TC', 'Noto Serif JP', Georgia, serif;
+  --dk-font-display: 'Cinzel', 'Noto Serif TC', 'Noto Serif JP', Georgia, serif;
   --dk-font-body: 'Plus Jakarta Sans', 'Noto Sans TC', 'Noto Sans JP', system-ui, -apple-system, sans-serif;
   --dk-font-mono: 'JetBrains Mono', 'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace;
 
@@ -751,15 +751,64 @@ input:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
+  /* Ornate Dark Marble Temple & Celestial Starfield Backdrop (Touhou 17 inspired) */
   background:
-    radial-gradient(ellipse 75% 75% at 32% 50%, rgba(92, 52, 168, 0.24), transparent 65%),
-    radial-gradient(ellipse 55% 60% at 80% 50%, rgba(226, 194, 125, 0.12), transparent 62%),
-    #070510;
+    radial-gradient(1.5px 1.5px at 8% 16%, rgba(250, 227, 170, 0.72), transparent),
+    radial-gradient(1.5px 1.5px at 22% 82%, rgba(94, 234, 212, 0.55), transparent),
+    radial-gradient(2px 2px at 44% 12%, rgba(250, 227, 170, 0.65), transparent),
+    radial-gradient(1.5px 1.5px at 66% 24%, rgba(167, 139, 250, 0.62), transparent),
+    radial-gradient(2px 2px at 88% 18%, rgba(250, 227, 170, 0.7), transparent),
+    radial-gradient(1.5px 1.5px at 93% 76%, rgba(94, 234, 212, 0.55), transparent),
+    radial-gradient(1.5px 1.5px at 14% 58%, rgba(226, 194, 125, 0.5), transparent),
+    repeating-linear-gradient(
+      128deg,
+      rgba(250, 227, 170, 0.025) 0px,
+      rgba(250, 227, 170, 0.025) 1px,
+      transparent 1px,
+      transparent 54px,
+      rgba(167, 139, 250, 0.03) 54px,
+      rgba(167, 139, 250, 0.03) 55px,
+      transparent 55px,
+      transparent 118px
+    ),
+    radial-gradient(circle at 76% 52%, transparent 210px, rgba(226, 194, 125, 0.06) 211px, rgba(226, 194, 125, 0.06) 212px, transparent 213px),
+    radial-gradient(circle at 76% 52%, transparent 310px, rgba(226, 194, 125, 0.045) 311px, rgba(226, 194, 125, 0.045) 312px, transparent 313px),
+    radial-gradient(ellipse 75% 75% at 30% 48%, rgba(84, 46, 156, 0.28), transparent 64%),
+    radial-gradient(ellipse 58% 64% at 82% 52%, rgba(226, 194, 125, 0.16), transparent 62%),
+    linear-gradient(148deg, #0d0a1a 0%, #070511 48%, #0c0918 100%);
   user-select: none;
+}
+
+.dk-arcade-viewport::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    linear-gradient(112deg, transparent 24%, rgba(250, 227, 170, 0.045) 25%, transparent 26.5%),
+    linear-gradient(156deg, transparent 62%, rgba(250, 227, 170, 0.035) 63%, transparent 64.5%),
+    linear-gradient(38deg, transparent 42%, rgba(125, 211, 252, 0.03) 43%, transparent 44.5%);
+  opacity: 0.9;
+}
+
+.dk-arcade-viewport::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image: var(--dk-marble-bg-image, none);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: 0.28;
+  mix-blend-mode: lighten;
 }
 
 .dk-cabinet-stage {
   position: relative;
+  z-index: 1;
   width: 1120px;
   height: 704px;
   display: grid;
@@ -770,18 +819,76 @@ input:focus-visible {
   transform-origin: center center;
 }
 
-/* Left/Center 600×680 Playfield Frame */
+/* Gilded double-bezel outer ornaments on cabinet stage */
+.dk-cabinet-stage::before,
+.dk-cabinet-stage::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 16px;
+  pointer-events: none;
+}
+
+.dk-cabinet-stage::before {
+  border: 1px solid rgba(226, 194, 125, 0.24);
+  box-shadow:
+    inset 0 0 28px rgba(226, 194, 125, 0.06),
+    0 0 54px rgba(4, 2, 12, 0.72);
+}
+
+.dk-cabinet-stage::after {
+  inset: -11px;
+  border-radius: 19px;
+  border: 1px solid rgba(250, 227, 170, 0.1);
+  background:
+    linear-gradient(to right, rgba(250, 227, 170, 0.65) 18px, transparent 18px) top left / 22px 2px no-repeat,
+    linear-gradient(to bottom, rgba(250, 227, 170, 0.65) 18px, transparent 18px) top left / 2px 22px no-repeat,
+    linear-gradient(to left, rgba(250, 227, 170, 0.65) 18px, transparent 18px) top right / 22px 2px no-repeat,
+    linear-gradient(to bottom, rgba(250, 227, 170, 0.65) 18px, transparent 18px) top right / 2px 22px no-repeat,
+    linear-gradient(to right, rgba(250, 227, 170, 0.65) 18px, transparent 18px) bottom left / 22px 2px no-repeat,
+    linear-gradient(to top, rgba(250, 227, 170, 0.65) 18px, transparent 18px) bottom left / 2px 22px no-repeat,
+    linear-gradient(to left, rgba(250, 227, 170, 0.65) 18px, transparent 18px) bottom right / 22px 2px no-repeat,
+    linear-gradient(to top, rgba(250, 227, 170, 0.65) 18px, transparent 18px) bottom right / 2px 22px no-repeat;
+}
+
+/* Left/Center 600×680 Playfield Frame — Ornate Gilded Double-Bezel */
 .dk-playfield-frame {
   position: relative;
   width: 608px;
   height: 688px;
   padding: 4px;
   border-radius: 10px;
-  background: linear-gradient(155deg, rgba(250, 227, 170, 0.72), rgba(156, 121, 52, 0.45) 45%, rgba(167, 139, 250, 0.55) 100%);
+  background: linear-gradient(
+    148deg,
+    rgba(255, 241, 198, 0.88) 0%,
+    rgba(196, 152, 68, 0.62) 28%,
+    rgba(116, 86, 36, 0.56) 52%,
+    rgba(236, 203, 134, 0.78) 78%,
+    rgba(167, 139, 250, 0.58) 100%
+  );
   box-shadow:
-    0 0 42px rgba(167, 139, 250, 0.22),
-    0 0 24px rgba(226, 194, 125, 0.22),
-    0 18px 46px rgba(0, 0, 0, 0.78);
+    0 0 0 1px rgba(250, 227, 170, 0.34),
+    0 0 42px rgba(167, 139, 250, 0.2),
+    0 0 28px rgba(226, 194, 125, 0.28),
+    0 18px 46px rgba(0, 0, 0, 0.82);
+}
+
+.dk-playfield-frame::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 13px;
+  border: 1px solid rgba(250, 227, 170, 0.26);
+  pointer-events: none;
+  background:
+    linear-gradient(to right, var(--dk-gold-bright) 14px, transparent 14px) top left / 16px 2px no-repeat,
+    linear-gradient(to bottom, var(--dk-gold-bright) 14px, transparent 14px) top left / 2px 16px no-repeat,
+    linear-gradient(to left, var(--dk-gold-bright) 14px, transparent 14px) top right / 16px 2px no-repeat,
+    linear-gradient(to bottom, var(--dk-gold-bright) 14px, transparent 14px) top right / 2px 16px no-repeat,
+    linear-gradient(to right, var(--dk-gold-bright) 14px, transparent 14px) bottom left / 16px 2px no-repeat,
+    linear-gradient(to top, var(--dk-gold-bright) 14px, transparent 14px) bottom left / 2px 16px no-repeat,
+    linear-gradient(to left, var(--dk-gold-bright) 14px, transparent 14px) bottom right / 16px 2px no-repeat,
+    linear-gradient(to top, var(--dk-gold-bright) 14px, transparent 14px) bottom right / 2px 16px no-repeat;
 }
 
 .dk-playfield-inner {
@@ -1075,31 +1182,113 @@ input:focus-visible {
 }
 
 /* ==========================================================================
-   Right Ornate Arcade Side Panel (488 × 688)
+   Right Ornate Arcade Side Panel (488 × 688) — Marble Temple & Starfield
    ========================================================================== */
 
 .dk-side-hud {
+  position: relative;
   width: 488px;
   height: 688px;
-  padding: 16px 18px;
+  padding: 13px 16px;
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 8px;
   overflow: hidden;
   contain: layout style paint;
+  border: 1.5px solid rgba(250, 227, 170, 0.58);
+  box-shadow:
+    0 0 0 1px rgba(156, 121, 52, 0.35),
+    0 18px 46px rgba(2, 1, 10, 0.85),
+    inset 0 0 36px rgba(226, 194, 125, 0.08),
+    inset 0 1px 0 rgba(255, 245, 212, 0.32);
+  /* Layered Dark Marble Veins + Astrolabe Rings + Obsidian Temple Gradient */
   background:
-    radial-gradient(circle at 88% 8%, rgba(226, 194, 125, 0.14), transparent 44%),
-    radial-gradient(circle at 12% 92%, rgba(167, 139, 250, 0.14), transparent 48%),
-    linear-gradient(165deg, rgba(22, 15, 44, 0.96), rgba(11, 7, 24, 0.98));
+    radial-gradient(circle at 84% 86%, transparent 66px, rgba(226, 194, 125, 0.14) 67px, rgba(226, 194, 125, 0.14) 68px, transparent 69px),
+    radial-gradient(circle at 84% 86%, transparent 106px, rgba(226, 194, 125, 0.08) 107px, rgba(226, 194, 125, 0.08) 108px, transparent 109px),
+    linear-gradient(124deg, transparent 18%, rgba(250, 227, 170, 0.06) 19.2%, transparent 20.5%),
+    linear-gradient(142deg, transparent 54%, rgba(250, 227, 170, 0.05) 55%, transparent 56.2%),
+    linear-gradient(62deg, transparent 36%, rgba(167, 139, 250, 0.055) 37.2%, transparent 38.5%),
+    radial-gradient(circle at 88% 8%, rgba(226, 194, 125, 0.18), transparent 46%),
+    radial-gradient(circle at 12% 92%, rgba(94, 234, 212, 0.12), transparent 48%),
+    radial-gradient(circle at 46% 42%, rgba(62, 38, 108, 0.32), transparent 64%),
+    linear-gradient(166deg, #161128 0%, #0d0a1b 52%, #130e24 100%);
 }
+
+.dk-side-hud::before {
+  inset: 4px;
+  border-radius: calc(var(--dk-radius-md) - 4px);
+  border: 1px solid rgba(250, 227, 170, 0.24);
+  z-index: 1;
+}
+
+.dk-side-hud > *:not(.dk-side-hud__marble-art):not(.dk-side-hud__starfield):not(.dk-hud-corner) {
+  position: relative;
+  z-index: 2;
+}
+
+.dk-side-hud__marble-art {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: 0.34;
+  mix-blend-mode: lighten;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.dk-side-hud__starfield {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    radial-gradient(1.4px 1.4px at 14% 12%, rgba(250, 227, 170, 0.78), transparent),
+    radial-gradient(1.2px 1.2px at 78% 18%, rgba(250, 227, 170, 0.65), transparent),
+    radial-gradient(1.6px 1.6px at 90% 42%, rgba(94, 234, 212, 0.6), transparent),
+    radial-gradient(1.2px 1.2px at 10% 64%, rgba(167, 139, 250, 0.68), transparent),
+    radial-gradient(1.5px 1.5px at 56% 78%, rgba(250, 227, 170, 0.62), transparent),
+    radial-gradient(1.2px 1.2px at 28% 88%, rgba(250, 227, 170, 0.55), transparent);
+  opacity: 0.75;
+}
+
+/* Gilded Double-Bezel Corner Ornaments on Side HUD */
+.dk-hud-corner {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+  z-index: 4;
+  border-color: var(--dk-gold-bright);
+  opacity: 0.88;
+}
+
+.dk-hud-corner::after {
+  content: '';
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  background: var(--dk-gold-bright);
+  box-shadow: 0 0 6px rgba(250, 227, 170, 0.85);
+}
+
+.dk-hud-corner--tl { top: 6px; left: 6px; border-top: 2px solid; border-left: 2px solid; }
+.dk-hud-corner--tl::after { top: 2px; left: 2px; }
+.dk-hud-corner--tr { top: 6px; right: 6px; border-top: 2px solid; border-right: 2px solid; }
+.dk-hud-corner--tr::after { top: 2px; right: 2px; }
+.dk-hud-corner--bl { bottom: 6px; left: 6px; border-bottom: 2px solid; border-left: 2px solid; }
+.dk-hud-corner--bl::after { bottom: 2px; left: 2px; }
+.dk-hud-corner--br { bottom: 6px; right: 6px; border-bottom: 2px solid; border-right: 2px solid; }
+.dk-hud-corner--br::after { bottom: 2px; right: 2px; }
 
 .dk-hud-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding-bottom: 9px;
-  border-bottom: 1px solid var(--dk-gold-border);
+  gap: 8px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid rgba(250, 227, 170, 0.34);
 }
 
 .dk-hud-logo {
@@ -1109,42 +1298,52 @@ input:focus-visible {
 
 .dk-hud-logo__title {
   font-family: var(--dk-font-display);
-  font-size: 1.12rem;
-  font-weight: 700;
+  font-size: 1.14rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
   color: var(--dk-gold-bright);
-  line-height: 1.1;
+  text-shadow:
+    0 1px 0 rgba(70, 44, 12, 0.95),
+    0 2px 8px rgba(0, 0, 0, 0.85),
+    0 0 14px rgba(226, 194, 125, 0.42);
+  line-height: 1.12;
 }
 
 .dk-hud-logo__sub {
-  font-size: 0.7rem;
-  color: var(--dk-parchment-dim);
-  letter-spacing: 0.08em;
+  font-family: var(--dk-font-display);
+  font-size: 0.67rem;
+  font-weight: 600;
+  color: rgba(247, 240, 228, 0.68);
+  letter-spacing: 0.1em;
 }
 
 .dk-diff-pill {
-  padding: 5px 13px;
+  padding: 4px 12px;
   border-radius: var(--dk-radius-pill);
-  font-size: 0.76rem;
+  font-family: var(--dk-font-display);
+  font-size: 0.72rem;
   font-weight: 900;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   border: 1px solid currentColor;
-  background: rgba(12, 8, 26, 0.85);
+  background: rgba(10, 7, 22, 0.88);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
 }
 
 .dk-diff-pill--easy { color: #6ee7b7; }
 .dk-diff-pill--normal { color: #7dd3fc; }
 .dk-diff-pill--hard { color: #fbbf24; }
-.dk-diff-pill--lunatic { color: #fb7185; box-shadow: 0 0 14px rgba(251, 113, 133, 0.3); }
+.dk-diff-pill--lunatic { color: #fb7185; box-shadow: 0 0 14px rgba(251, 113, 133, 0.35); }
 
 /* Score Block */
 .dk-score-box {
-  padding: 10px 13px;
-  border-radius: 11px;
-  background: rgba(9, 6, 20, 0.72);
-  border: 1px solid rgba(226, 194, 125, 0.24);
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: linear-gradient(160deg, rgba(12, 9, 26, 0.84), rgba(7, 5, 16, 0.9));
+  border: 1px solid rgba(250, 227, 170, 0.3);
+  box-shadow: inset 0 1px 0 rgba(250, 227, 170, 0.14);
   display: grid;
-  gap: 6px;
+  gap: 4px;
 }
 
 .dk-score-row {
@@ -1155,34 +1354,37 @@ input:focus-visible {
 }
 
 .dk-score-label {
+  font-family: var(--dk-font-display);
   font-size: 0.74rem;
-  font-weight: 800;
-  letter-spacing: 0.14em;
+  font-weight: 900;
+  letter-spacing: 0.15em;
   color: var(--dk-gold);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.92), 0 0 8px rgba(226, 194, 125, 0.3);
 }
 
 .dk-score-value {
   font-family: var(--dk-font-mono);
-  font-size: 1.38rem;
-  font-weight: 800;
+  font-size: 1.32rem;
+  font-weight: 700;
   letter-spacing: 0.08em;
-  color: #fff9eb;
-  text-shadow: 0 0 10px rgba(250, 227, 170, 0.25);
+  color: #fffaf0;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9), 0 0 12px rgba(250, 227, 170, 0.32);
 }
 
 .dk-score-value--hi {
-  font-size: 1.12rem;
+  font-size: 1.06rem;
   color: var(--dk-gold-bright);
 }
 
 /* Player & Spell Resource Rows */
 .dk-resources-box {
-  padding: 10px 13px;
-  border-radius: 11px;
-  background: rgba(14, 10, 30, 0.76);
-  border: 1px solid rgba(226, 194, 125, 0.22);
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: linear-gradient(160deg, rgba(16, 11, 34, 0.84), rgba(9, 6, 20, 0.9));
+  border: 1px solid rgba(226, 194, 125, 0.28);
+  box-shadow: inset 0 1px 0 rgba(250, 227, 170, 0.12);
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .dk-res-row {
@@ -1193,10 +1395,12 @@ input:focus-visible {
 }
 
 .dk-res-label {
-  font-size: 0.76rem;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  color: var(--dk-parchment-muted);
+  font-family: var(--dk-font-display);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #ebdcb9;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
   min-width: 78px;
 }
 
@@ -1204,18 +1408,18 @@ input:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 1.12rem;
+  font-size: 1.08rem;
   line-height: 1;
 }
 
 .dk-pip-life {
   color: #fb7185;
-  text-shadow: 0 0 10px rgba(251, 113, 133, 0.7);
+  text-shadow: 0 0 10px rgba(251, 113, 133, 0.75);
 }
 
 .dk-pip-bomb {
   color: #5eead4;
-  text-shadow: 0 0 10px rgba(94, 234, 212, 0.7);
+  text-shadow: 0 0 10px rgba(94, 234, 212, 0.75);
 }
 
 .dk-pip-empty {
@@ -1226,7 +1430,7 @@ input:focus-visible {
 .dk-power-row {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
 
 .dk-power-head {
@@ -1237,16 +1441,17 @@ input:focus-visible {
 
 .dk-power-num {
   font-family: var(--dk-font-mono);
-  font-size: 0.94rem;
-  font-weight: 800;
+  font-size: 0.9rem;
+  font-weight: 700;
   color: #fde68a;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
 }
 
 .dk-power-bar {
-  height: 8px;
+  height: 7px;
   border-radius: 999px;
-  background: rgba(8, 5, 18, 0.85);
-  border: 1px solid rgba(226, 194, 125, 0.3);
+  background: rgba(8, 5, 18, 0.9);
+  border: 1px solid rgba(250, 227, 170, 0.34);
   overflow: hidden;
 }
 
@@ -1254,21 +1459,21 @@ input:focus-visible {
   height: 100%;
   border-radius: 999px;
   background: linear-gradient(90deg, #f97316, #fbbf24, #fef08a);
-  box-shadow: 0 0 10px rgba(251, 191, 36, 0.55);
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.58);
   transition: width 120ms ease;
 }
 
 .dk-mini-stats {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: 7px;
 }
 
 .dk-mini-stat {
-  padding: 7px 10px;
-  border-radius: 9px;
-  background: rgba(10, 7, 22, 0.76);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: rgba(9, 6, 20, 0.82);
+  border: 1px solid rgba(226, 194, 125, 0.18);
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -1276,38 +1481,40 @@ input:focus-visible {
 }
 
 .dk-mini-stat__label {
-  font-size: 0.68rem;
-  font-weight: 800;
+  font-family: var(--dk-font-display);
+  font-size: 0.67rem;
+  font-weight: 700;
   letter-spacing: 0.1em;
-  color: var(--dk-parchment-dim);
+  color: rgba(235, 220, 185, 0.78);
 }
 
 .dk-mini-stat__val {
   font-family: var(--dk-font-mono);
-  font-size: 0.92rem;
-  font-weight: 800;
+  font-size: 0.88rem;
+  font-weight: 700;
   color: var(--dk-sky);
 }
 
 /* Character & Stage Info Strip */
 .dk-stage-info {
-  padding: 9px 12px;
+  padding: 7px 11px;
   border-radius: 10px;
-  background: rgba(18, 12, 38, 0.78);
-  border: 1px solid rgba(226, 194, 125, 0.22);
+  background: linear-gradient(155deg, rgba(20, 14, 42, 0.86), rgba(10, 7, 24, 0.92));
+  border: 1px solid rgba(226, 194, 125, 0.28);
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
 }
 
 .dk-hud-avatar {
-  width: 48px;
-  height: 48px;
-  border-radius: 10px;
+  width: 44px;
+  height: 44px;
+  border-radius: 9px;
   border: 1px solid var(--dk-gold-border-strong);
-  background: radial-gradient(circle, rgba(167, 139, 250, 0.22), rgba(10, 6, 22, 0.9));
+  background: radial-gradient(circle, rgba(167, 139, 250, 0.24), rgba(10, 6, 22, 0.92));
   overflow: hidden;
   flex-shrink: 0;
+  box-shadow: 0 0 12px rgba(226, 194, 125, 0.18);
 }
 
 .dk-hud-avatar img {
@@ -1323,16 +1530,19 @@ input:focus-visible {
 }
 
 .dk-stage-info__stage {
+  font-family: var(--dk-font-display);
   font-size: 0.84rem;
-  font-weight: 800;
+  font-weight: 700;
+  letter-spacing: 0.03em;
   color: var(--dk-gold-bright);
+  text-shadow: 0 1px 5px rgba(0, 0, 0, 0.9);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .dk-stage-info__shot {
-  font-size: 0.72rem;
+  font-size: 0.71rem;
   color: var(--dk-parchment-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -1340,8 +1550,8 @@ input:focus-visible {
 }
 
 .dk-stage-info__bgm {
-  margin-top: 2px;
-  font-size: 0.71rem;
+  margin-top: 1px;
+  font-size: 0.7rem;
   color: var(--dk-cyan);
   white-space: nowrap;
   overflow: hidden;
@@ -1352,12 +1562,12 @@ input:focus-visible {
 .dk-hud-quickbar {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 7px;
+  gap: 6px;
 }
 
 .dk-hud-qbtn {
-  padding: 7px 8px;
-  font-size: 0.74rem;
+  padding: 6px 7px;
+  font-size: 0.72rem;
   border-radius: 8px;
   white-space: nowrap;
 }
@@ -1368,44 +1578,59 @@ input:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 10px;
-  border-radius: 8px;
-  background: rgba(10, 28, 36, 0.82);
-  border: 1px solid rgba(94, 234, 212, 0.4);
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: rgba(10, 28, 36, 0.84);
+  border: 1px solid rgba(94, 234, 212, 0.42);
   font-family: var(--dk-font-mono);
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   color: var(--dk-cyan);
+}
+
+/* Bottom Dock: Controls Legend + Vertical Cyber Pantheon Emblem Seal */
+.dk-hud-bottom-dock {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: 1fr 142px;
+  gap: 8px;
+  align-items: stretch;
+  min-height: 158px;
 }
 
 /* Controls Legend */
 .dk-controls-legend {
-  margin-top: auto;
-  padding: 9px 12px;
+  padding: 8px 10px;
   border-radius: 10px;
-  background: rgba(9, 6, 20, 0.72);
-  border: 1px solid rgba(226, 194, 125, 0.18);
+  background: rgba(9, 6, 20, 0.8);
+  border: 1px solid rgba(226, 194, 125, 0.24);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
 }
 
 .dk-controls-legend__title {
-  font-size: 0.68rem;
-  font-weight: 800;
-  letter-spacing: 0.14em;
+  font-family: var(--dk-font-display);
+  font-size: 0.69rem;
+  font-weight: 900;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
   color: var(--dk-gold);
-  margin-bottom: 6px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+  margin-bottom: 5px;
 }
 
 .dk-controls-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 5px 10px;
-  font-size: 0.72rem;
+  grid-template-columns: 1fr;
+  gap: 4px;
+  font-size: 0.7rem;
   color: var(--dk-parchment-muted);
 }
 
 .dk-control-item {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 6px;
 }
 
@@ -1415,13 +1640,342 @@ input:focus-visible {
   justify-content: center;
   padding: 1px 6px;
   border-radius: 4px;
-  border: 1px solid rgba(226, 194, 125, 0.38);
-  background: rgba(28, 19, 54, 0.9);
+  border: 1px solid rgba(226, 194, 125, 0.42);
+  background: rgba(28, 19, 54, 0.92);
   font-family: var(--dk-font-mono);
-  font-size: 0.66rem;
+  font-size: 0.64rem;
   font-weight: 700;
   color: var(--dk-gold-bright);
   white-space: nowrap;
+}
+
+/* Right-Bottom Vertical Touhou-Style Cyber Pantheon Emblem Seal */
+.dk-hud-emblem {
+  position: relative;
+  border-radius: 10px;
+  border: 1px solid rgba(250, 227, 170, 0.44);
+  background:
+    radial-gradient(circle at 50% 50%, rgba(226, 194, 125, 0.16) 0%, rgba(24, 16, 48, 0.86) 62%, rgba(9, 6, 20, 0.96) 100%);
+  box-shadow:
+    inset 0 0 18px rgba(226, 194, 125, 0.12),
+    0 6px 20px rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 8px 6px;
+}
+
+.dk-hud-emblem::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 7px;
+  border: 1px solid rgba(250, 227, 170, 0.2);
+  pointer-events: none;
+}
+
+.dk-hud-emblem__astrolabe {
+  position: absolute;
+  width: 132px;
+  height: 132px;
+  opacity: 0.82;
+  pointer-events: none;
+  animation: dkAstrolabeSpin 48s linear infinite;
+}
+
+@keyframes dkAstrolabeSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.dk-hud-emblem__inner {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+}
+
+.dk-hud-emblem__kanji {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  font-family: var(--dk-font-display);
+  font-size: 1.06rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  line-height: 1.05;
+  background: linear-gradient(180deg, #fff9e6 0%, #fae3aa 45%, #d4a64a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.92)) drop-shadow(0 0 10px rgba(226, 194, 125, 0.45));
+}
+
+.dk-hud-emblem__meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  height: 126px;
+}
+
+.dk-hud-emblem__latin {
+  writing-mode: vertical-rl;
+  font-family: var(--dk-font-display);
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: rgba(250, 227, 170, 0.82);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+}
+
+.dk-hud-emblem__seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  border: 1.5px solid rgba(251, 113, 133, 0.85);
+  background: linear-gradient(145deg, rgba(153, 27, 46, 0.86), rgba(92, 12, 26, 0.94));
+  box-shadow: 0 0 10px rgba(251, 113, 133, 0.35), inset 0 0 0 1px rgba(250, 227, 170, 0.35);
+  font-family: var(--dk-font-display);
+  font-size: 0.58rem;
+  font-weight: 900;
+  line-height: 1;
+  color: #fff1dc;
+  letter-spacing: -0.04em;
+}
+
+/* ==========================================================================
+   Bottom-Left Playfield Hacking / Zero-Day Exploit Gauge & Bypass Banner
+   ========================================================================== */
+
+.dk-hack-panel {
+  position: absolute;
+  bottom: 14px;
+  left: 12px;
+  z-index: 16;
+  pointer-events: none;
+  width: 204px;
+  padding: 7px 10px 8px;
+  border-radius: 9px;
+  background:
+    linear-gradient(135deg, rgba(10, 24, 30, 0.9), rgba(8, 12, 26, 0.94));
+  border: 1px solid rgba(94, 234, 212, 0.52);
+  box-shadow:
+    0 6px 20px rgba(0, 0, 0, 0.72),
+    0 0 14px rgba(94, 234, 212, 0.16),
+    inset 0 1px 0 rgba(250, 227, 170, 0.2);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+/* Subtle gilded temple corner accents */
+.dk-hack-panel::before,
+.dk-hack-panel::after {
+  content: '';
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  pointer-events: none;
+  border-color: rgba(250, 227, 170, 0.78);
+}
+
+.dk-hack-panel::before {
+  top: 2px;
+  left: 2px;
+  border-top: 1.5px solid;
+  border-left: 1.5px solid;
+}
+
+.dk-hack-panel::after {
+  bottom: 2px;
+  right: 2px;
+  border-bottom: 1.5px solid;
+  border-right: 1.5px solid;
+}
+
+.dk-hack-panel--armed {
+  border-color: #6ee7b7;
+  background:
+    linear-gradient(135deg, rgba(10, 44, 42, 0.94), rgba(10, 22, 34, 0.96));
+  box-shadow:
+    0 0 0 1px rgba(110, 231, 183, 0.45),
+    0 0 22px rgba(94, 234, 212, 0.52),
+    0 8px 24px rgba(0, 0, 0, 0.78),
+    inset 0 0 14px rgba(110, 231, 183, 0.22);
+  animation: dkHackArmedPulse 1.35s ease-in-out infinite;
+}
+
+@keyframes dkHackArmedPulse {
+  0%, 100% {
+    box-shadow:
+      0 0 0 1px rgba(110, 231, 183, 0.42),
+      0 0 18px rgba(94, 234, 212, 0.42),
+      0 8px 22px rgba(0, 0, 0, 0.76),
+      inset 0 0 12px rgba(110, 231, 183, 0.18);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px rgba(250, 227, 170, 0.65),
+      0 0 28px rgba(110, 231, 183, 0.78),
+      0 8px 24px rgba(0, 0, 0, 0.8),
+      inset 0 0 18px rgba(94, 234, 212, 0.34);
+  }
+}
+
+.dk-hack-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.dk-hack-label {
+  font-family: var(--dk-font-display);
+  font-size: 0.66rem;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #99f6e4;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dk-hack-panel--armed .dk-hack-label {
+  color: #fef08a;
+  text-shadow: 0 0 8px rgba(110, 231, 183, 0.75);
+}
+
+.dk-hack-pct {
+  font-family: var(--dk-font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #6ee7b7;
+  text-shadow: 0 0 8px rgba(94, 234, 212, 0.55);
+}
+
+.dk-hack-panel--armed .dk-hack-pct {
+  color: #ffffff;
+  text-shadow: 0 0 10px #5eead4;
+}
+
+.dk-hack-bar {
+  position: relative;
+  height: 7px;
+  width: 100%;
+  border-radius: 999px;
+  background: rgba(4, 10, 18, 0.92);
+  border: 1px solid rgba(94, 234, 212, 0.36);
+  overflow: hidden;
+}
+
+.dk-hack-fill {
+  position: relative;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #06b6d4 0%, #34d399 58%, #a7f3d0 100%);
+  box-shadow: 0 0 10px rgba(52, 211, 153, 0.65);
+  transition: width 110ms linear;
+}
+
+.dk-hack-panel--armed .dk-hack-fill {
+  background: linear-gradient(90deg, #10b981 0%, #5eead4 45%, #fef08a 72%, #5eead4 100%);
+  background-size: 200% 100%;
+  animation: dkHackShimmer 1.15s linear infinite;
+}
+
+@keyframes dkHackShimmer {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+.dk-hack-status {
+  margin-top: 4px;
+  font-family: var(--dk-font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: rgba(167, 243, 208, 0.84);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dk-hack-panel--armed .dk-hack-status {
+  color: #fef08a;
+  text-shadow: 0 0 8px rgba(94, 234, 212, 0.6);
+}
+
+.dk-hack-bypass-toast {
+  position: absolute;
+  top: 32%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 28;
+  pointer-events: none;
+  padding: 10px 20px;
+  border-radius: 10px;
+  border: 1.5px solid #5eead4;
+  background:
+    linear-gradient(125deg, rgba(6, 36, 40, 0.96) 0%, rgba(12, 18, 38, 0.96) 55%, rgba(6, 44, 38, 0.96) 100%);
+  box-shadow:
+    0 0 0 1px rgba(250, 227, 170, 0.45),
+    0 0 30px rgba(94, 234, 212, 0.58),
+    0 12px 30px rgba(0, 0, 0, 0.82),
+    inset 0 0 16px rgba(94, 234, 212, 0.22);
+  font-family: var(--dk-font-mono);
+  font-size: 0.86rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #ecfeff;
+  text-shadow:
+    0 0 12px rgba(94, 234, 212, 0.9),
+    -1px 0 rgba(250, 227, 170, 0.65),
+    1px 0 rgba(16, 185, 129, 0.85);
+  text-align: center;
+  white-space: nowrap;
+  animation: dkHackBypassGlitch 2.4s cubic-bezier(0.2, 0.9, 0.25, 1) forwards;
+}
+
+@keyframes dkHackBypassGlitch {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.9) skewX(-10deg);
+    filter: hue-rotate(40deg);
+  }
+  8% {
+    opacity: 1;
+    transform: translate(-48%, -2px) scale(1.06) skewX(6deg);
+    filter: hue-rotate(-18deg);
+  }
+  14% {
+    transform: translate(-52%, 1px) scale(0.99) skewX(-4deg);
+    filter: hue-rotate(0deg);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1) skewX(0deg);
+  }
+  80% {
+    opacity: 1;
+    transform: translate(-50%, -4px) scale(1) skewX(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -18px) scale(0.96) skewX(3deg);
+  }
 }
 
 /* ==========================================================================
@@ -3237,6 +3791,9 @@ input:focus-visible {
 .dk-ost-list {
   display: grid;
   gap: 7px;
+  max-height: min(46vh, 368px);
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .dk-ost-row {

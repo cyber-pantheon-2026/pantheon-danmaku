@@ -30,6 +30,7 @@ import {
   BULLET_FLAG_ALIGN_VEL,
   BULLET_FLAG_BOUNCE_SIDE,
   BULLET_FLAG_BOUNCE_TOP,
+  BULLET_FLAG_REFRACT,
   COLOR_TO_INDEX,
   EnemyBulletPool,
   PickupKind,
@@ -209,6 +210,9 @@ export interface DanmakuDebugApi {
   getBossShowcaseStats: () => BossShowcaseStats;
   setPower: (val: number) => number;
   spawnPowerPickup: (big?: boolean) => void;
+  setHackCharge: (val: number) => { hackCharge: number; hackBarrierActive: boolean };
+  spawnHackShard: () => void;
+  triggerHitForTest: () => void;
   triggerMissForTest: () => void;
 }
 
@@ -348,16 +352,22 @@ export class DanmakuEngine {
   private bombToastSeq = 0;
   private bombRewardToast: NonNullable<DanmakuHudSnapshot['bombRewardToast']> | null = null;
   private bombToastTimer = 0;
+  private hackBypassSeq = 0;
+  private hackBypassToast: NonNullable<DanmakuHudSnapshot['hackBypassToast']> | null = null;
+  private hackBypassTimer = 0;
 
   // Player state
   private playerX = PLAYFIELD_WIDTH * 0.5;
   private playerY = PLAYFIELD_HEIGHT - 110;
+  private playerVx = 0;
   private playerAlive = true;
   private lives = 3;
   private bombs = 3;
   private lifeFrags = 0;
   private bombFrags = 0;
   private power = 0; // Touhou classic: start at 0.00 (Lv.1 base shot), build to 4.00 MAX (400)
+  private hackCharge = 0; // 0..100 Zero-Day Hacking Research gauge
+  private hackBarrierActive = false;
   private score = 0;
   private hiScore = 0;
   private graze = 0;
@@ -376,6 +386,14 @@ export class DanmakuEngine {
   private bombDuration = 1.05;
   private bombRadius = 0;
   private bombColorHex = 0xc084fc;
+
+  // Zero-Day Exploit Shutdown-Bypass shockwave state
+  private hackWaveActive = false;
+  private hackWaveX = PLAYFIELD_WIDTH * 0.5;
+  private hackWaveY = PLAYFIELD_HEIGHT * 0.5;
+  private hackWaveElapsed = 0;
+  private hackWaveDuration = 0.72;
+  private hackWaveRadius = 0;
 
   // Subtle comfort micro-shake (<= 2px, zero rotation!)
   private shakeTimer = 0;
@@ -832,8 +850,20 @@ export class DanmakuEngine {
       this.spellToastTimer = 2.4;
     }
 
-    // Celebratory shower of auto-collecting Power (incl. Big [P]) / Point / Faith pickups on phase break
+    // Celebratory shower of auto-collecting Power (incl. Big [P]), [H] Zero-Day Shards, Point & Faith pickups
+    this.addHackCharge(15);
     this.pickups.spawn(bx, by - 12, PickupKind.BigPower, 0, -135, true);
+    for (let h = 0; h < 3; h++) {
+      const ha = -Math.PI * 0.75 + h * (Math.PI * 0.25);
+      this.pickups.spawn(
+        bx + Math.cos(ha) * 28,
+        by + Math.sin(ha) * 18,
+        PickupKind.HackShard,
+        Math.cos(ha) * 75,
+        -125,
+        true,
+      );
+    }
     for (let i = 0; i < 16; i++) {
       const ang = (i / 16) * Math.PI * 2;
       const ringR = 24 + (i % 2) * 16;
@@ -1095,6 +1125,18 @@ export class DanmakuEngine {
       this.bombToastTimer = Math.max(0, this.bombToastTimer - dt);
       if (this.bombToastTimer === 0) this.bombRewardToast = null;
     }
+    if (this.hackBypassTimer > 0) {
+      this.hackBypassTimer = Math.max(0, this.hackBypassTimer - dt);
+      if (this.hackBypassTimer === 0) this.hackBypassToast = null;
+    }
+    if (this.hackWaveActive) {
+      this.hackWaveElapsed += dt;
+      const p = Math.min(1, this.hackWaveElapsed / this.hackWaveDuration);
+      this.hackWaveRadius = 22 + p * 680;
+      if (this.hackWaveElapsed >= this.hackWaveDuration) {
+        this.hackWaveActive = false;
+      }
+    }
 
     // Subtle comfort micro-shake (<= 2px, zero rotation)
     if (this.shakeTimer > 0) {
@@ -1188,8 +1230,12 @@ export class DanmakuEngine {
   }
 
   private stepPlayerMovement(dt: number): void {
-    if (!this.playerAlive) return;
+    if (!this.playerAlive) {
+      this.playerVx = 0;
+      return;
+    }
 
+    const prevX = this.playerX;
     let dx = 0;
     let dy = 0;
     if (this.activeInputMask & INPUT_LEFT) dx -= 1;
@@ -1209,6 +1255,8 @@ export class DanmakuEngine {
 
     this.playerX = Math.max(16, Math.min(PLAYFIELD_WIDTH - 16, this.playerX));
     this.playerY = Math.max(24, Math.min(PLAYFIELD_HEIGHT - 24, this.playerY));
+    const instVx = dt > 0 ? (this.playerX - prevX) / dt : 0;
+    this.playerVx = this.playerVx * 0.72 + instVx * 0.28;
   }
 
   private getOptionPositions(): Array<{ x: number; y: number }> {
@@ -1458,6 +1506,20 @@ export class DanmakuEngine {
     if (this.boss) return;
 
     this.stageSec += dt;
+
+    // Smart dead-air preventer: if player clears the sky early (e.g. melts midboss at MAX Power),
+    // smoothly accelerate timeline to the next wave/boss so there is NEVER an awkward empty gap!
+    if (this.stageSec >= 1.8 && this.minions.length === 0) {
+      let nextEventSec = this.stage.bossStartSec;
+      for (let wIdx = 0; wIdx < this.stage.waves.length; wIdx++) {
+        if (!this.spawnedWaveIndices.has(wIdx)) {
+          nextEventSec = Math.min(nextEventSec, this.stage.waves[wIdx].atSec);
+        }
+      }
+      if (nextEventSec - this.stageSec > 1.0) {
+        this.stageSec += dt * 3.8;
+      }
+    }
 
     for (let wIdx = 0; wIdx < this.stage.waves.length; wIdx++) {
       if (this.spawnedWaveIndices.has(wIdx)) continue;
@@ -1903,6 +1965,26 @@ export class DanmakuEngine {
     }
     if (m.kind === 'midboss') {
       this.pickups.spawn(m.x, m.y - 10, PickupKind.BombFrag, 0, -140, false);
+      for (let h = 0; h < 3; h++) {
+        this.pickups.spawn(
+          m.x + (h - 1) * 26,
+          m.y - 4,
+          PickupKind.HackShard,
+          (h - 1) * 58,
+          -145,
+          false,
+        );
+      }
+    } else if (isHeavy || m.kind === 'sniper' || this.rng() < 0.42) {
+      // Drop [H] Zero-Day Exploit Shard for the Hacking Barrier system!
+      this.pickups.spawn(
+        m.x + (this.rng() - 0.5) * 24,
+        m.y - 6,
+        PickupKind.HackShard,
+        (this.rng() - 0.5) * 62,
+        -132,
+        false,
+      );
     }
   }
 
@@ -2237,6 +2319,7 @@ export class DanmakuEngine {
             this.graze += 2;
             this.pointValue += 500;
             this.addScore(Math.round(1000 * diffScoreMul));
+            this.addHackCharge(2.5);
             danmakuAudio.playGraze();
             this.spawnBurstSparks(px, py, 4, 'white');
           }
@@ -2263,6 +2346,41 @@ export class DanmakuEngine {
     let i = 0;
     while (i < eb.count) {
       eb.age[i] += dt;
+
+      // 1) Freeze-then-Bloom countdown (Magic-Circle Petals & Refract Pause!)
+      if (eb.delay[i] > 0) {
+        eb.delay[i] -= dt;
+        if (eb.spin[i] !== 0) {
+          eb.angle[i] += eb.spin[i] * dt;
+        } else {
+          eb.angle[i] += 2.2 * dt;
+        }
+        i += 1;
+        continue;
+      }
+
+      // 2) Optional Mid-Flight Prism Refraction (Stained Glass & Kaleidoscope patterns!)
+      let flags = eb.flags[i];
+      if ((flags & BULLET_FLAG_REFRACT) !== 0 && eb.age[i] >= eb.morphAt[i]) {
+        flags &= ~BULLET_FLAG_REFRACT;
+        eb.flags[i] = flags;
+        const deltaAng = eb.morphAngleDelta[i];
+        const mul = eb.morphSpeedMul[i] || 1;
+        const c = Math.cos(deltaAng);
+        const s = Math.sin(deltaAng);
+        const ovx = eb.vx[i];
+        const ovy = eb.vy[i];
+        eb.vx[i] = (ovx * c - ovy * s) * mul;
+        eb.vy[i] = (ovx * s + ovy * c) * mul;
+        eb.turnRate[i] = eb.morphTurnRate[i];
+        if (flags & BULLET_FLAG_ALIGN_VEL) {
+          eb.angle[i] = Math.atan2(eb.vy[i], eb.vx[i]);
+        }
+        // Crisp 0.16s refraction shimmer pause before darting along the new prism vector!
+        eb.delay[i] = 0.16;
+        i += 1;
+        continue;
+      }
 
       // Apply curved angular velocity (turnRate)
       const turn = eb.turnRate[i];
@@ -2294,7 +2412,6 @@ export class DanmakuEngine {
       eb.y[i] += eb.vy[i] * dt;
 
       // Optional single wall bounce
-      const flags = eb.flags[i];
       if (flags & BULLET_FLAG_BOUNCE_SIDE) {
         if (eb.x[i] < 10 && eb.vx[i] < 0) {
           eb.x[i] = 10;
@@ -2354,6 +2471,7 @@ export class DanmakuEngine {
             this.graze += 1;
             this.pointValue += 250;
             this.addScore(Math.round(500 * diffScoreMul));
+            this.addHackCharge(1.2);
             danmakuAudio.playGraze();
             for (let s = 0; s < 2; s++) {
               const ang = this.rng() * Math.PI * 2;
@@ -2377,7 +2495,45 @@ export class DanmakuEngine {
     }
   }
 
+  private addHackCharge(delta: number): void {
+    if (delta <= 0 || this.hackBarrierActive) return;
+    this.hackCharge = Math.min(100, this.hackCharge + delta);
+    if (this.hackCharge >= 100 && !this.hackBarrierActive) {
+      this.hackCharge = 100;
+      this.hackBarrierActive = true;
+      danmakuAudio.playHackReady?.();
+      this.spawnBurstSparks(this.playerX, this.playerY, 20, 'cyan');
+      this.spawnBurstSparks(this.playerX, this.playerY, 12, 'green');
+      this.emitHudNow();
+    }
+  }
+
   private onPlayerHit(): void {
+    // Signature v4 System: Zero-Day Exploit Barrier intercepts shutdown!
+    // Preserves Lives, Bombs & Power, clears all screen bullets & grants 2.2s invuln!
+    if (this.hackBarrierActive) {
+      this.hackBarrierActive = false;
+      this.hackCharge = 0;
+      this.deathbombSec = 0;
+      this.invulnSec = Math.max(this.invulnSec, 2.2);
+      this.warningLasers.length = 0;
+      this.cancelBulletsToFaith(this.playerX, this.playerY, 1000, true);
+      this.hackWaveActive = true;
+      this.hackWaveX = this.playerX;
+      this.hackWaveY = this.playerY;
+      this.hackWaveElapsed = 0;
+      this.hackWaveRadius = 22;
+      this.shakeTimer = 0.24;
+      this.spawnBurstSparks(this.playerX, this.playerY, 32, 'cyan');
+      this.spawnBurstSparks(this.playerX, this.playerY, 18, 'green');
+      danmakuAudio.playHackBypass?.();
+      this.hackBypassSeq += 1;
+      this.hackBypassToast = { seq: this.hackBypassSeq };
+      this.hackBypassTimer = 2.6;
+      this.emitHudNow();
+      return;
+    }
+
     if (this.bombs > 0) {
       // Authentic 8-frame (0.135s) Deathbomb rescue window!
       this.deathbombSec = DEATHBOMB_WINDOW_SEC;
@@ -2564,6 +2720,17 @@ export class DanmakuEngine {
         }
         break;
       }
+      case PickupKind.HackShard: {
+        danmakuAudio.playHackShard?.();
+        if (!this.hackBarrierActive) {
+          this.addHackCharge(12);
+          this.addScore(Math.round(4_000 * diffMul));
+        } else {
+          // Barrier already armed -> bonus cyber exploit score!
+          this.addScore(Math.round(12_000 * diffMul));
+        }
+        break;
+      }
     }
   }
 
@@ -2732,10 +2899,12 @@ export class DanmakuEngine {
         charId: this.character.id,
         x: this.playerX,
         y: this.playerY,
+        vx: this.playerVx,
         focused: this.isFocused(),
         power: this.power,
         invulnSec: this.invulnSec,
         deathbombSec: this.deathbombSec,
+        hackBarrierActive: this.hackBarrierActive,
         alive: this.playerAlive,
         accentColor: shotProfile.accentColor,
         optionPositions: this.getOptionPositions(),
@@ -2753,6 +2922,13 @@ export class DanmakuEngine {
         radius: this.bombRadius,
         alpha: Math.max(0, 1 - this.bombElapsed / Math.max(0.01, this.bombDuration)),
         colorHex: this.bombColorHex,
+      },
+      hackBypassWave: {
+        active: this.hackWaveActive,
+        x: this.hackWaveX,
+        y: this.hackWaveY,
+        radius: this.hackWaveRadius,
+        alpha: Math.max(0, 1 - this.hackWaveElapsed / Math.max(0.01, this.hackWaveDuration)),
       },
       warningLasers: this.renderWarningLasers,
       princessCageBroken: this.princessCageBroken,
@@ -2801,6 +2977,8 @@ export class DanmakuEngine {
       power: this.power,
       graze: this.graze,
       pointValue: this.pointValue,
+      hackCharge: Math.round(this.hackCharge),
+      hackBarrierActive: this.hackBarrierActive,
       fps: this.fps,
       bulletCount: this.enemyBullets.count,
       backend: this.renderer.backend,
@@ -2815,6 +2993,7 @@ export class DanmakuEngine {
       spellResultToast: this.spellResultToast,
       powerUpToast: this.powerUpToast,
       bombRewardToast: this.bombRewardToast,
+      hackBypassToast: this.hackBypassToast,
       bgmTitle: bgmId ? getBgmTrackTitle(bgmId) : null,
       paused: this.paused,
       status: this.status,
@@ -3055,6 +3234,31 @@ export class DanmakuEngine {
           0,
           true,
         );
+      },
+      setHackCharge: (val: number) => {
+        const clamped = Math.max(0, Math.min(100, Number(val) || 0));
+        this.hackCharge = clamped;
+        this.hackBarrierActive = clamped >= 100;
+        this.emitHudNow();
+        return {
+          hackCharge: Math.round(this.hackCharge),
+          hackBarrierActive: this.hackBarrierActive,
+        };
+      },
+      spawnHackShard: () => {
+        this.pickups.spawn(
+          this.playerX,
+          this.playerY - 16,
+          PickupKind.HackShard,
+          0,
+          0,
+          true,
+        );
+      },
+      triggerHitForTest: () => {
+        this.invulnSec = 0;
+        this.deathbombSec = 0;
+        this.onPlayerHit();
       },
       triggerMissForTest: () => {
         this.invulnSec = 0;

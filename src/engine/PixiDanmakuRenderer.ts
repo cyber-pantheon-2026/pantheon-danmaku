@@ -82,10 +82,12 @@ export interface RenderPlayerState {
   charId: PlayableGirlId;
   x: number;
   y: number;
+  vx: number;
   focused: boolean;
   power: number;
   invulnSec: number;
   deathbombSec: number;
+  hackBarrierActive: boolean;
   alive: boolean;
   accentColor: string;
   optionPositions: Array<{ x: number; y: number }>;
@@ -98,6 +100,14 @@ export interface RenderBombState {
   radius: number;
   alpha: number;
   colorHex: number;
+}
+
+export interface RenderHackBypassWave {
+  active: boolean;
+  x: number;
+  y: number;
+  radius: number;
+  alpha: number;
 }
 
 export interface DanmakuRenderFrame {
@@ -115,6 +125,7 @@ export interface DanmakuRenderFrame {
   pickups: PickupPool;
   sparks: SparkPool;
   bomb: RenderBombState;
+  hackBypassWave?: RenderHackBypassWave;
   warningLasers?: readonly RenderWarningLaser[];
   princessCageBroken: boolean;
 }
@@ -182,8 +193,9 @@ export class PixiDanmakuRenderer {
   private cageGlowSprite = new Sprite();
   private cageSprite = new Sprite();
 
-  // Boss magic circle (single Sprite) & Minion Sprite Pool (64 sprites + 32 HP bars)
+  // Boss dual-layer Aura (rotating magic circle + character-tinted rising spirit flame) & Minion Pool
   private bossMagicSprite = new Sprite();
+  private bossFlameSprite = new Sprite();
   private minionLayer = new Container();
   private minionSprites: Sprite[] = [];
   private minionHpBars: MinionHpBarSlot[] = [];
@@ -192,7 +204,7 @@ export class PixiDanmakuRenderer {
   private bossContainer = new Container();
   private bossSprite = new Sprite();
 
-  // SINGLE lightweight dynamic vector overlay (Boss HP arc + Bomb ring + Warning Lasers ONLY)
+  // SINGLE lightweight dynamic vector overlay (Boss HP arc + Bomb ring + Hack Glitch Wave + Warning Lasers)
   private overlayGfx = new Graphics();
 
   // Bottom-edge ▼ BOSS indicator (pre-baked pill sprite + cached text, outside shake)
@@ -202,9 +214,12 @@ export class PixiDanmakuRenderer {
 
   // Player layer (under bullets except hitbox dot)
   private playerContainer = new Container();
+  private playerTrailSprite = new Sprite();
+  private hackShieldSprite = new Sprite();
   private focusRingSprite = new Sprite();
   private optionOrbSprites: Sprite[] = [];
   private playerSprite = new Sprite();
+  private playerBankTilt = 0;
 
   // High-throughput ParticleContainers
   private playerBulletContainer: ParticleContainer | null = null;
@@ -229,6 +244,9 @@ export class PixiDanmakuRenderer {
   // Pre-baked static UI/FX GPU textures (created ONCE in init())
   private prebakedTextures: Texture[] = [];
   private bossMagicTex: Texture = Texture.EMPTY;
+  private bossFlameTex: Texture = Texture.EMPTY;
+  private hackShieldTex: Texture = Texture.EMPTY;
+  private playerTrailTex: Texture = Texture.EMPTY;
   private focusRingTex: Texture = Texture.EMPTY;
   private hitboxDotTex: Texture = Texture.EMPTY;
   private optionOrbTex: Texture = Texture.EMPTY;
@@ -272,12 +290,17 @@ export class PixiDanmakuRenderer {
   // Sprite caches
   private playerTextureCache = new Map<string, Texture>();
   private bossManifest: Record<string, string> | null = null;
+  private v4FullBossManifest: Record<string, string> | null = null;
+  private v4PlayerBackManifest: Record<string, string> | null = null;
   private bossManifestRequested = false;
   private customBossTextures = new Map<string, Texture>();
   private customBossLoading = new Set<string>();
+  private customBossIsFullBody = new Set<string>();
   private proceduralBossTextures = new Map<string, Texture>();
+  private customAuraTextures: Texture[] = [];
   private deepseekTexture: Texture | null = null;
   private currentPlayerCharId = '';
+  private currentPlayerIsBack = false;
   private currentBossKey = '';
   private lastElapsed = 0;
   private destroyed = false;
@@ -367,6 +390,9 @@ export class PixiDanmakuRenderer {
 
   private buildPrebakedTextures(): void {
     this.bossMagicTex = this.bakeBossMagicTexture();
+    this.bossFlameTex = this.bakeBossFlameTexture();
+    this.hackShieldTex = this.bakeHackShieldTexture();
+    this.playerTrailTex = this.bakePlayerTrailTexture();
     this.focusRingTex = this.bakeFocusRingTexture();
     this.hitboxDotTex = this.bakeHitboxDotTexture();
     this.optionOrbTex = this.bakeOptionOrbTexture();
@@ -477,6 +503,139 @@ export class PixiDanmakuRenderer {
     return this.registerCanvasTexture(c);
   }
 
+  /** 256×256 lush rising wispy spirit-flame aura behind Boss (tintable white, additive). */
+  private bakeBossFlameTexture(): Texture {
+    const size = 256;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    if (!ctx) return Texture.EMPTY;
+
+    ctx.translate(size * 0.5, size * 0.56);
+
+    // Core radiant spirit aura
+    const core = ctx.createRadialGradient(0, 0, 12, 0, -10, 110);
+    core.addColorStop(0, 'rgba(255,255,255,0.72)');
+    core.addColorStop(0.38, 'rgba(255,255,255,0.34)');
+    core.addColorStop(0.75, 'rgba(255,255,255,0.1)');
+    core.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = core;
+    ctx.beginPath();
+    ctx.arc(0, -8, 110, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 10 sweeping upward spirit-flame tongues
+    for (let i = 0; i < 10; i++) {
+      const t = (i / 9) * 2 - 1;
+      const baseX = t * 52;
+      const h = 88 + (1 - Math.abs(t)) * 42 + (i % 2 === 0 ? 12 : -6);
+      const sway = Math.sin(i * 1.9) * 18;
+      const w = 18 + (1 - Math.abs(t)) * 12;
+
+      const grad = ctx.createLinearGradient(baseX, 34, baseX + sway, -h);
+      grad.addColorStop(0, 'rgba(255,255,255,0.52)');
+      grad.addColorStop(0.45, 'rgba(255,255,255,0.28)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(baseX - w * 0.55, 32);
+      ctx.quadraticCurveTo(baseX - w * 0.85 + sway * 0.4, -h * 0.45, baseX + sway, -h);
+      ctx.quadraticCurveTo(baseX + w * 0.85 + sway * 0.4, -h * 0.45, baseX + w * 0.55, 32);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    return this.registerCanvasTexture(c);
+  }
+
+  /** 128×128 emerald-cyan cyber hexagonal Zero-Day Exploit Shield halo around player. */
+  private bakeHackShieldTexture(): Texture {
+    const size = 128;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    if (!ctx) return Texture.EMPTY;
+
+    ctx.translate(size * 0.5, size * 0.5);
+
+    const glow = ctx.createRadialGradient(0, 0, 24, 0, 0, 62);
+    glow.addColorStop(0, 'rgba(16, 185, 129, 0.04)');
+    glow.addColorStop(0.66, 'rgba(45, 212, 191, 0.24)');
+    glow.addColorStop(0.88, 'rgba(56, 189, 248, 0.38)');
+    glow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 62, 0, Math.PI * 2);
+    ctx.fill();
+
+    const drawHex = (r: number, rot: number, stroke: string, lw: number) => {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      for (let i = 0; i <= 6; i++) {
+        const a = rot + (i * Math.PI) / 3;
+        const x = Math.cos(a) * r;
+        const y = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    };
+
+    drawHex(52, 0, 'rgba(94, 234, 212, 0.95)', 2.4);
+    drawHex(45, Math.PI / 6, 'rgba(167, 243, 208, 0.72)', 1.5);
+
+    // 6 luminous circuit nodes at hex vertices
+    ctx.fillStyle = '#ecfeff';
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * 52, Math.sin(a) * 52, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Subtle segmented outer arc ticks
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.85)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 6; i++) {
+      const a0 = (i * Math.PI) / 3 + 0.14;
+      const a1 = a0 + 0.28;
+      ctx.beginPath();
+      ctx.arc(0, 0, 57, a0, a1);
+      ctx.stroke();
+    }
+
+    return this.registerCanvasTexture(c);
+  }
+
+  /** 48×72 soft luminous rear stardust flight trail behind top-down flying protagonist. */
+  private bakePlayerTrailTexture(): Texture {
+    const w = 48;
+    const h = 72;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    if (!ctx) return Texture.EMPTY;
+
+    const grad = ctx.createLinearGradient(w * 0.5, 4, w * 0.5, h);
+    grad.addColorStop(0, 'rgba(255,255,255,0.72)');
+    grad.addColorStop(0.42, 'rgba(255,255,255,0.28)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.5 - 12, 6);
+    ctx.quadraticCurveTo(w * 0.5 - 16, h * 0.55, w * 0.5, h);
+    ctx.quadraticCurveTo(w * 0.5 + 16, h * 0.55, w * 0.5 + 12, 6);
+    ctx.closePath();
+    ctx.fill();
+
+    return this.registerCanvasTexture(c);
+  }
   /** 96×96 rotating focus aura ring (tintable white). */
   private bakeFocusRingTexture(): Texture {
     const size = 96;
@@ -1077,9 +1236,16 @@ export class PixiDanmakuRenderer {
     this.cageContainer.visible = false;
     this.worldLayer.addChild(this.cageContainer);
 
-    // 6. Boss magic circle (single Sprite) & Minion Sprite Pool
+    // 6. Boss Dual-Layer Aura (rotating magic circle + rising spirit flame) & Minion Sprite Pool
+    this.bossFlameSprite.texture = this.bossFlameTex;
+    this.bossFlameSprite.anchor.set(0.5, 0.58);
+    this.bossFlameSprite.blendMode = 'add';
+    this.bossFlameSprite.visible = false;
+    this.worldLayer.addChild(this.bossFlameSprite);
+
     this.bossMagicSprite.texture = this.bossMagicTex;
     this.bossMagicSprite.anchor.set(0.5);
+    this.bossMagicSprite.blendMode = 'add';
     this.bossMagicSprite.visible = false;
     this.worldLayer.addChild(this.bossMagicSprite);
 
@@ -1142,7 +1308,20 @@ export class PixiDanmakuRenderer {
     this.overlayGfx.visible = false;
     this.worldLayer.addChild(this.overlayGfx);
 
-    // 10. Player sprite, pre-baked rotating focus ring, pre-allocated option orb pool
+    // 10. Player sprite, flight trail, Zero-Day Hex Shield, focus ring & option orbs
+    this.playerTrailSprite.texture = this.playerTrailTex;
+    this.playerTrailSprite.anchor.set(0.5, 0.08);
+    this.playerTrailSprite.blendMode = 'add';
+    this.playerTrailSprite.y = 14;
+    this.playerTrailSprite.alpha = 0.6;
+    this.playerContainer.addChild(this.playerTrailSprite);
+
+    this.hackShieldSprite.texture = this.hackShieldTex;
+    this.hackShieldSprite.anchor.set(0.5);
+    this.hackShieldSprite.blendMode = 'add';
+    this.hackShieldSprite.visible = false;
+    this.playerContainer.addChild(this.hackShieldSprite);
+
     this.focusRingSprite.texture = this.focusRingTex;
     this.focusRingSprite.anchor.set(0.5);
     this.focusRingSprite.visible = false;
@@ -1499,11 +1678,12 @@ export class PixiDanmakuRenderer {
   }
 
   /**
-   * Pre-bakes pickup icons (6 kinds: Small P, Point, Faith, Life, Bomb, Big P) and colored sparks (9 colors) on a single shared canvas atlas.
+   * Pre-bakes pickup icons (7 kinds: Small P, Point, Faith, Life, Bomb, Big P, [H] Zero-Day Hack Shard)
+   * and colored sparks (9 colors) on a single shared canvas atlas.
    */
   private buildPickupAndSparkAtlas(): void {
     const cell = 36;
-    const pickupCount = 6;
+    const pickupCount = 7;
     const totalCols = pickupCount + BULLET_COLORS.length;
     const canvas = document.createElement('canvas');
     canvas.width = totalCols * cell;
@@ -1516,14 +1696,14 @@ export class PixiDanmakuRenderer {
       fill: string,
       border: string,
       label: string,
-      shape: 'square' | 'big_square' | 'diamond' | 'butterfly' | 'heart' | 'star',
+      shape: 'square' | 'big_square' | 'diamond' | 'butterfly' | 'heart' | 'star' | 'hex',
     ) => {
       const cx = col * cell + cell * 0.5;
       const cy = cell * 0.5;
       ctx.save();
       ctx.translate(cx, cy);
       ctx.shadowColor = border;
-      ctx.shadowBlur = shape === 'big_square' ? 9 : 6;
+      ctx.shadowBlur = shape === 'big_square' || shape === 'hex' ? 9 : 6;
 
       if (shape === 'square') {
         ctx.fillStyle = fill;
@@ -1545,6 +1725,21 @@ export class PixiDanmakuRenderer {
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.roundRect(-10.5, -10.5, 21, 21, 3.5);
+        ctx.stroke();
+      } else if (shape === 'hex') {
+        ctx.fillStyle = fill;
+        ctx.strokeStyle = border;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const a = (i * Math.PI) / 3 - Math.PI / 6;
+          const px = Math.cos(a) * 12.5;
+          const py = Math.sin(a) * 12.5;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
       } else if (shape === 'diamond') {
         ctx.fillStyle = fill;
@@ -1606,6 +1801,7 @@ export class PixiDanmakuRenderer {
     drawBox(PickupKind.LifeFrag, '#ec4899', '#fbcfe8', '♥', 'heart');
     drawBox(PickupKind.BombFrag, '#10b981', '#a7f3d0', 'B', 'star');
     drawBox(PickupKind.BigPower, '#b91c1c', '#fde047', 'P', 'big_square');
+    drawBox(PickupKind.HackShard, '#0f766e', '#5eead4', 'H', 'hex');
 
     for (let i = 0; i < BULLET_COLORS.length; i++) {
       const col = pickupCount + i;
@@ -1855,19 +2051,99 @@ export class PixiDanmakuRenderer {
   }
 
   /**
-   * Loads ./sprites/bosses/manifest.json ONCE — zero 404s when custom CEO sprites are absent!
+   * Loads ./sprites/bosses/manifest.json ONCE — zero 404s when v4 custom art assets are pending!
+   * Supports v4 keys: `fullSprites` (2D full-body Bosses), `playerBack` (top-down rear-facing players),
+   * `auraCircle`, `auraFlame`, and `hackShard`.
    */
   private loadBossManifestOnce(): void {
     if (this.bossManifestRequested) return;
     this.bossManifestRequested = true;
     fetch('./sprites/bosses/manifest.json', { cache: 'no-cache' })
       .then((res) => (res.ok ? res.json() : null))
-      .then((json: { sprites?: Record<string, string> } | null) => {
-        if (this.destroyed) return;
-        this.bossManifest = json?.sprites ?? {};
-      })
+      .then(
+        (
+          json: {
+            sprites?: Record<string, string>;
+            fullSprites?: Record<string, string>;
+            playerBack?: Record<string, string>;
+            auraCircle?: string;
+            auraFlame?: string;
+            hackShard?: string;
+          } | null,
+        ) => {
+          if (this.destroyed) return;
+          this.bossManifest = json?.sprites ?? {};
+          this.v4FullBossManifest = json?.fullSprites ?? {};
+          this.v4PlayerBackManifest = json?.playerBack ?? {};
+
+          // Upgrade player texture immediately if rear-facing sprite is declared
+          if (this.currentPlayerCharId && !this.currentPlayerIsBack) {
+            const backUrl = this.v4PlayerBackManifest[this.currentPlayerCharId];
+            if (backUrl) {
+              this.loadPlayerSpriteUrl(
+                this.currentPlayerCharId as PlayableGirlId,
+                backUrl,
+                true,
+              );
+            }
+          }
+
+          // Upgrade Boss Magic Circle Aura texture if provided by Game Artist
+          if (json?.auraCircle) {
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => {
+              if (this.destroyed) return;
+              const tex = new Texture({
+                source: new ImageSource({ resource: img, scaleMode: 'linear' }),
+              });
+              this.customAuraTextures.push(tex);
+              this.bossMagicTex = tex;
+              this.bossMagicSprite.texture = tex;
+            };
+            img.src = json.auraCircle;
+          }
+
+          // Upgrade Boss Spirit Flame Aura texture if provided by Game Artist
+          if (json?.auraFlame) {
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => {
+              if (this.destroyed) return;
+              const tex = new Texture({
+                source: new ImageSource({ resource: img, scaleMode: 'linear' }),
+              });
+              this.customAuraTextures.push(tex);
+              this.bossFlameTex = tex;
+              this.bossFlameSprite.texture = tex;
+            };
+            img.src = json.auraFlame;
+          }
+
+          // Upgrade [H] Hack Shard pickup icon inside pickupAtlas if provided
+          if (json?.hackShard && this.pickupAtlasSource) {
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => {
+              if (this.destroyed || !this.pickupAtlasSource) return;
+              const canvas = this.pickupAtlasSource.resource as HTMLCanvasElement;
+              const ctx = canvas.getContext('2d');
+              if (ctx) {
+                const cell = 36;
+                const x0 = PickupKind.HackShard * cell;
+                ctx.clearRect(x0, 0, cell, cell);
+                ctx.drawImage(img, x0 + 2, 2, cell - 4, cell - 4);
+                this.pickupAtlasSource.update();
+              }
+            };
+            img.src = json.hackShard;
+          }
+        },
+      )
       .catch(() => {
         this.bossManifest = {};
+        this.v4FullBossManifest = {};
+        this.v4PlayerBackManifest = {};
       });
   }
 
@@ -1887,37 +2163,63 @@ export class PixiDanmakuRenderer {
   }
 
   private ensurePlayerTexture(charId: PlayableGirlId): void {
-    if (this.currentPlayerCharId === charId) return;
+    const backUrl = this.v4PlayerBackManifest?.[charId];
+    if (this.currentPlayerCharId === charId && (!backUrl || this.currentPlayerIsBack)) {
+      return;
+    }
     this.currentPlayerCharId = charId;
 
-    const cached = this.playerTextureCache.get(charId);
+    const cacheKey = backUrl ? `back:${charId}` : charId;
+    const cached = this.playerTextureCache.get(cacheKey);
     if (cached) {
-      this.applyPlayerTexture(cached);
+      this.currentPlayerIsBack = Boolean(backUrl);
+      this.applyPlayerTexture(cached, Boolean(backUrl));
       return;
     }
 
-    const fallback = this.createProceduralPlayerFallback(charId);
-    this.playerTextureCache.set(charId, fallback);
-    this.applyPlayerTexture(fallback);
+    if (!this.playerTextureCache.has(charId)) {
+      const fallback = this.createProceduralPlayerFallback(charId);
+      this.playerTextureCache.set(charId, fallback);
+      this.applyPlayerTexture(fallback, false);
+    }
 
+    if (backUrl) {
+      this.loadPlayerSpriteUrl(charId, backUrl, true);
+    } else {
+      this.loadPlayerSpriteUrl(charId, `./sprites/${charId}-chibi.webp`, false);
+    }
+  }
+
+  private loadPlayerSpriteUrl(
+    charId: PlayableGirlId,
+    url: string,
+    isBack: boolean,
+  ): void {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       if (this.destroyed) return;
       const tex = new Texture({ source: new ImageSource({ resource: img }) });
-      this.playerTextureCache.set(charId, tex);
+      const key = isBack ? `back:${charId}` : charId;
+      this.playerTextureCache.set(key, tex);
       if (this.currentPlayerCharId === charId) {
-        this.applyPlayerTexture(tex);
+        this.currentPlayerIsBack = isBack;
+        this.applyPlayerTexture(tex, isBack);
       }
     };
-    img.src = `./sprites/${charId}-chibi.webp`;
+    img.onerror = () => {
+      if (isBack && !this.destroyed) {
+        this.loadPlayerSpriteUrl(charId, `./sprites/${charId}-chibi.webp`, false);
+      }
+    };
+    img.src = url;
   }
 
-  private applyPlayerTexture(tex: Texture): void {
+  private applyPlayerTexture(tex: Texture, isBackView = false): void {
     this.playerSprite.texture = tex;
     const w = tex.width || 64;
     const h = tex.height || 64;
-    const targetH = 58;
+    const targetH = isBackView ? 64 : 58;
     const scale = targetH / Math.max(w, h);
     this.playerSprite.scale.set(scale);
   }
@@ -1949,28 +2251,33 @@ export class PixiDanmakuRenderer {
   private ensureBossTexture(boss: RenderBossState): void {
     const key = boss.spriteKey || boss.id;
 
-    const manifestUrl = this.bossManifest?.[key];
+    // Prefer v4 2D full-body floating Boss sprite (`fullSprites`) over legacy medallion (`sprites`)
+    const fullUrl = this.v4FullBossManifest?.[key];
+    const manifestUrl = fullUrl || this.bossManifest?.[key];
+    const cacheKey = fullUrl ? `full:${key}` : `legacy:${key}`;
     if (manifestUrl) {
-      const custom = this.customBossTextures.get(key);
+      const custom = this.customBossTextures.get(cacheKey);
       if (custom) {
-        if (this.currentBossKey !== `custom:${key}`) {
-          this.currentBossKey = `custom:${key}`;
-          this.applyBossTexture(custom, 88);
+        if (this.currentBossKey !== cacheKey) {
+          this.currentBossKey = cacheKey;
+          const isFull = this.customBossIsFullBody.has(cacheKey);
+          this.applyBossTexture(custom, isFull ? 116 : 92);
         }
         return;
       }
-      if (!this.customBossLoading.has(key)) {
-        this.customBossLoading.add(key);
+      if (!this.customBossLoading.has(cacheKey)) {
+        this.customBossLoading.add(cacheKey);
         const img = new Image();
         img.crossOrigin = 'anonymous';
         img.onload = () => {
           if (this.destroyed) return;
           const tex = new Texture({ source: new ImageSource({ resource: img }) });
-          this.customBossTextures.set(key, tex);
-          this.customBossLoading.delete(key);
+          this.customBossTextures.set(cacheKey, tex);
+          if (fullUrl) this.customBossIsFullBody.add(cacheKey);
+          this.customBossLoading.delete(cacheKey);
         };
         img.onerror = () => {
-          this.customBossLoading.delete(key);
+          this.customBossLoading.delete(cacheKey);
         };
         img.src = manifestUrl;
       }
@@ -2318,28 +2625,49 @@ export class PixiDanmakuRenderer {
     if (!boss || boss.defeated) {
       this.bossContainer.visible = false;
       this.bossMagicSprite.visible = false;
+      this.bossFlameSprite.visible = false;
       this.bossMarkerContainer.visible = false;
       return 0;
     }
 
     this.ensureBossTexture(boss);
-    const bossY = boss.y + Math.sin(frame.elapsed * 3.1) * 3.5;
+    const bossY = boss.y + Math.sin(frame.elapsed * 3.1) * 4.5;
 
     this.bossContainer.visible = true;
     this.bossContainer.x = boss.x;
     this.bossContainer.y = bossY;
+    this.bossSprite.rotation = Math.sin(frame.elapsed * 1.9) * 0.035;
     this.bossSprite.tint = boss.hitFlash > 0 ? 0xffd1d1 : 0xffffff;
 
-    // Rotating glowing Boss magic circle — single Sprite, ZERO Graphics.clear()!
+    // Dual-Layer Dynamic Boss Aura:
+    // 1) Character-tinted rising spirit flame aura behind Boss (flares intensely during Spell Cards!)
+    const bossHex = parseHexColor(boss.bossColor, 0x38bdf8);
     const accentHex = parseHexColor(boss.accentColor, 0xfde68a);
-    const magicRadius = boss.isSpell ? 78 + Math.sin(frame.elapsed * 4) * 4 : 60;
+    const flameTexDim = Math.max(1, this.bossFlameSprite.texture.width || 256);
+    const flameBase = (boss.isSpell ? 184 : 136) / flameTexDim;
+    const flameBreathX = 1 + Math.sin(frame.elapsed * 5.2) * 0.06;
+    const flameBreathY = 1 + Math.cos(frame.elapsed * 6.8) * 0.09;
+    this.bossFlameSprite.visible = true;
+    this.bossFlameSprite.x = boss.x;
+    this.bossFlameSprite.y = bossY + 10;
+    this.bossFlameSprite.scale.set(flameBase * flameBreathX, flameBase * flameBreathY);
+    this.bossFlameSprite.tint = boss.isSpell ? accentHex : bossHex;
+    this.bossFlameSprite.alpha = boss.isSpell
+      ? 0.72 + Math.sin(frame.elapsed * 7.5) * 0.1
+      : 0.44 + Math.sin(frame.elapsed * 4.4) * 0.07;
+
+    // 2) Rotating luminous Magic Circle behind Boss (expands & accelerates during Spell Cards!)
+    const magicTexDim = Math.max(1, this.bossMagicSprite.texture.width || 256);
+    const magicDiameter = boss.isSpell
+      ? 204 + Math.sin(frame.elapsed * 4.2) * 10
+      : 146;
     this.bossMagicSprite.visible = true;
     this.bossMagicSprite.x = boss.x;
     this.bossMagicSprite.y = bossY;
-    this.bossMagicSprite.rotation = frame.elapsed * (boss.isSpell ? 0.9 : 0.6);
-    this.bossMagicSprite.scale.set(magicRadius / 112);
+    this.bossMagicSprite.rotation = frame.elapsed * (boss.isSpell ? 1.15 : 0.55);
+    this.bossMagicSprite.scale.set(magicDiameter / magicTexDim);
     this.bossMagicSprite.tint = accentHex;
-    this.bossMagicSprite.alpha = boss.isSpell ? 0.72 : 0.38;
+    this.bossMagicSprite.alpha = boss.isSpell ? 0.84 : 0.46;
 
     // Bottom-edge ▼ BOSS indicator pill — single pre-baked Sprite + cached Text
     this.bossMarkerContainer.visible = true;
@@ -2436,10 +2764,11 @@ export class PixiDanmakuRenderer {
   private updateDynamicOverlay(frame: DanmakuRenderFrame, bossY: number): void {
     const boss = frame.boss && !frame.boss.defeated ? frame.boss : null;
     const bombActive = frame.bomb.active;
+    const hackWave = frame.hackBypassWave && frame.hackBypassWave.active ? frame.hackBypassWave : null;
     const lasers = frame.warningLasers;
     const hasLasers = Boolean(lasers && lasers.length > 0);
 
-    if (!boss && !bombActive && !hasLasers) {
+    if (!boss && !bombActive && !hackWave && !hasLasers) {
       this.overlayGfx.visible = false;
       return;
     }
@@ -2452,7 +2781,7 @@ export class PixiDanmakuRenderer {
     if (boss) {
       const hpRatio =
         boss.maxHp > 0 ? Math.max(0, Math.min(1, boss.hp / boss.maxHp)) : 0;
-      const ringR = 52;
+      const ringR = 58;
       g.setStrokeStyle({ width: 5, color: 0x0f172a, alpha: 0.68 });
       g.circle(boss.x, bossY, ringR);
       g.stroke();
@@ -2482,6 +2811,18 @@ export class PixiDanmakuRenderer {
       g.setStrokeStyle({ width: 2.5, color: 0xffffff, alpha: alpha * 0.95 });
       g.circle(x, y, Math.max(10, radius - 10));
       this.strokePolygon(g, x, y, radius * 0.78, 8, frame.elapsed * 2.2);
+      g.stroke();
+    }
+
+    // 2b. Zero-Day Exploit Shutdown-Bypass emerald-cyan hexagonal glitch shockwave!
+    if (hackWave) {
+      const { x, y, radius, alpha } = hackWave;
+      g.circle(x, y, radius).fill({ color: 0x14b8a6, alpha: alpha * 0.14 });
+      g.setStrokeStyle({ width: 5.5, color: 0x2dd4bf, alpha: alpha * 0.95 });
+      this.strokePolygon(g, x, y, radius, 6, frame.elapsed * 3.8);
+      g.stroke();
+      g.setStrokeStyle({ width: 2.5, color: 0xecfeff, alpha: alpha * 0.92 });
+      this.strokePolygon(g, x, y, Math.max(12, radius * 0.84), 6, -frame.elapsed * 2.6);
       g.stroke();
     }
 
@@ -2595,7 +2936,34 @@ export class PixiDanmakuRenderer {
       p.invulnSec > 0 && Math.floor(frame.elapsed * 20) % 2 === 0 ? 0.45 : 1.0;
     this.playerSprite.alpha = blink;
 
+    // Smooth top-down flying banking tilt & subtle hover float when moving left/right!
+    const targetTilt = Math.max(-0.2, Math.min(0.2, (p.vx / 260) * 0.18));
+    this.playerBankTilt += (targetTilt - this.playerBankTilt) * 0.22;
+    this.playerSprite.rotation = this.playerBankTilt;
+    this.playerSprite.y = Math.sin(frame.elapsed * 5.2) * 2.0;
+
     const accentHex = parseHexColor(p.accentColor, 0xa78bfa);
+
+    // Flowing stardust flight trail behind top-down protagonist
+    this.playerTrailSprite.tint = p.hackBarrierActive ? 0x5eead4 : accentHex;
+    this.playerTrailSprite.alpha =
+      (p.focused ? 0.38 : 0.66) * (0.86 + Math.sin(frame.elapsed * 14) * 0.14);
+    this.playerTrailSprite.scale.set(
+      p.focused ? 0.65 : 0.85,
+      (p.focused ? 0.72 : 1.0) + Math.sin(frame.elapsed * 12) * 0.08,
+    );
+    this.playerTrailSprite.rotation = -this.playerBankTilt * 0.6;
+
+    // Zero-Day Exploit Barrier: rotating emerald-cyan hexagonal code shield!
+    if (p.hackBarrierActive) {
+      this.hackShieldSprite.visible = true;
+      this.hackShieldSprite.rotation = -frame.elapsed * 1.45;
+      const pulse = 0.78 + Math.sin(frame.elapsed * 5.5) * 0.05;
+      this.hackShieldSprite.scale.set(pulse);
+      this.hackShieldSprite.alpha = 0.82 + Math.sin(frame.elapsed * 7.2) * 0.14;
+    } else {
+      this.hackShieldSprite.visible = false;
+    }
 
     // Pre-baked rotating focus aura ring (also handles deathbomb warning pulse)
     if (p.deathbombSec > 0) {
@@ -2804,6 +3172,9 @@ export class PixiDanmakuRenderer {
 
     for (const tex of this.prebakedTextures) tex.destroy(true);
     this.prebakedTextures = [];
+
+    for (const tex of this.customAuraTextures) tex.destroy(true);
+    this.customAuraTextures = [];
 
     for (const tex of this.stageProceduralTextures.values()) tex.destroy(true);
     this.stageProceduralTextures.clear();

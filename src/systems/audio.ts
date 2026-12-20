@@ -21,7 +21,7 @@ export interface MusicRoomTrackMeta {
 
 export const MUSIC_ROOM_TRACKS: readonly MusicRoomTrackMeta[] = [
   {
-    id: 'ost_00_title',
+    id: 'ost_01_title',
     trackId: 'title',
     file: 'title_rescue_deepseek.mp3',
     title: {
@@ -30,22 +30,22 @@ export const MUSIC_ROOM_TRACKS: readonly MusicRoomTrackMeta[] = [
       ja: '星界万神殿序曲 ～ 姫君の救難信号',
     },
     subtitle: {
-      'zh-TW': '標題大廳 & 凱旋主題曲 · 懷舊管弦樂序章',
-      en: 'Title Lobby & Triumph Theme · Nostalgic Game Orchestral',
-      ja: 'タイトル＆凱旋テーマ · ノスタルジック管弦序曲',
+      'zh-TW': '標題大廳 & 凱旋主題曲 · 星界管弦樂',
+      en: 'Title Lobby & Triumph Theme · Astral Orchestral',
+      ja: 'タイトル＆凱旋テーマ · 星界オーケストラ',
     },
     bpm: 138,
     musicalKey: 'Eb minor',
     durationSec: 92,
     styleTag: {
       'zh-TW': '星界管弦樂',
-      en: 'Orchestral',
-      ja: 'オーケストラ',
+      en: 'Astral Orchestral',
+      ja: '星界オーケストラ',
     },
     unlockRule: { type: 'always' },
   },
   {
-    id: 'ost_01_stage1',
+    id: 'ost_02_stage1',
     trackId: 'stage1_stage',
     file: 'stage1_silicon_clouds.mp3',
     title: {
@@ -54,9 +54,9 @@ export const MUSIC_ROOM_TRACKS: readonly MusicRoomTrackMeta[] = [
       ja: '翠緑シリコンの鼓動 ～ Silicon Clouds',
     },
     subtitle: {
-      'zh-TW': 'Stage 1 綠光晶圓鑄造廠 · 疾走街機搖滾',
-      en: 'Stage 1 Emerald GPU Foundry · Energetic Arcade Rock',
-      ja: 'Stage 1 翠緑GPUファウンドリ · 疾走アーケードロック',
+      'zh-TW': 'Stage 1 綠光晶圓鑄造廠 · 街機搖滾',
+      en: 'Stage 1 Emerald GPU Foundry · Arcade Rock',
+      ja: 'Stage 1 翠緑GPUファウンドリ · アーケードロック',
     },
     bpm: 158,
     musicalKey: 'D minor',
@@ -69,42 +69,42 @@ export const MUSIC_ROOM_TRACKS: readonly MusicRoomTrackMeta[] = [
     unlockRule: { type: 'stage_reached', stage: 1 },
   },
   {
-    id: 'ost_02_boss_ceo',
+    id: 'ost_03_boss1_jensen',
     trackId: 'stage1_boss',
-    file: 'boss_ceo_showdown.mp3',
+    file: 'boss1_jensen_metal.mp3',
     title: {
-      'zh-TW': '科技巨頭決戰 ～ CEO Showdown',
-      en: 'Tech Titan Duel ~ CEO Showdown',
-      ja: 'テック巨頭決戦 ～ CEO Showdown',
+      'zh-TW': '皮衣算力王 ～ RTX Overclocked',
+      en: 'Leather-Jacket Compute Lord ~ RTX Overclocked',
+      ja: '革ジャンの演算王 ～ RTX Overclocked',
     },
     subtitle: {
-      'zh-TW': 'Stage 1–4 總裁頭目戰 · 熾熱交響搖滾',
-      en: 'Stage 1–4 CEO Boss Theme · Intense Symphonic Rock',
-      ja: 'Stage 1–4 CEOボス戦 · 熾烈シンフォニックロック',
+      'zh-TW': 'Stage 1 黃仁勳頭目戰 · 重金屬電吉他',
+      en: 'Stage 1 Jensen Huang Boss · Heavy Metal Guitar',
+      ja: 'Stage 1 ジェンスン・フアン戦 · ヘヴィメタルギター',
     },
     bpm: 174,
     musicalKey: 'F# minor',
     durationSec: 112,
     styleTag: {
-      'zh-TW': '交響搖滾',
-      en: 'Symphonic Rock',
-      ja: 'シンフォニックロック',
+      'zh-TW': '重金屬電吉他',
+      en: 'Heavy Metal Guitar',
+      ja: 'ヘヴィメタル',
     },
     unlockRule: { type: 'stage_cleared', stage: 1 },
   },
   {
-    id: 'ost_03_stage2',
+    id: 'ost_04_stage2',
     trackId: 'stage2_stage',
     file: 'stage2_neon_shrine.mp3',
     title: {
-      'zh-TW': '霓虹穹頂與星艦軌道 ～ Neon Shrine',
-      en: 'Neon Dome & Orbital Shrine ~ Neon Shrine',
-      ja: 'ネオン穹頂と軌道神殿 ～ Neon Shrine',
+      'zh-TW': '虛擬穹頂之夢 ～ Neon Shrine',
+      en: 'Dream of the Virtual Dome ~ Neon Shrine',
+      ja: '仮想ドームの夢 ～ Neon Shrine',
     },
     subtitle: {
-      'zh-TW': 'Stage 2–3 元宇宙穹頂 & 星艦發射台 · 疾速歐陸舞曲搖滾',
-      en: 'Stage 2–3 Meta Dome & Starship Pad · Frantic Eurobeat Rock',
-      ja: 'Stage 2–3 仮想ドーム＆発射台 · ユーロビートロック',
+      'zh-TW': 'Stage 2 元宇宙神殿穹頂 · 歐陸電音搖滾',
+      en: 'Stage 2 Metaverse Shrine Dome · Eurobeat Rock',
+      ja: 'Stage 2 仮想神殿ドーム · ユーロビートロック',
     },
     bpm: 166,
     musicalKey: 'G minor',
@@ -117,54 +117,190 @@ export const MUSIC_ROOM_TRACKS: readonly MusicRoomTrackMeta[] = [
     unlockRule: { type: 'stage_reached', stage: 2 },
   },
   {
-    id: 'ost_04_stage5',
+    id: 'ost_05_boss2_zuck',
+    trackId: 'stage2_boss',
+    file: 'boss2_zuck_glitch_funk.mp3',
+    title: {
+      'zh-TW': '雙螺旋幻鏡 ～ Metaverse Glitch',
+      en: 'Double-Helix Mirage ~ Metaverse Glitch',
+      ja: '二重螺旋の幻鏡 ～ Metaverse Glitch',
+    },
+    subtitle: {
+      'zh-TW': 'Stage 2 祖克柏頭目戰 · Glitch Funk 故障放克',
+      en: 'Stage 2 Zuckerberg Boss · Glitch Funk',
+      ja: 'Stage 2 ザッカーバーグ戦 · グリッチファンク',
+    },
+    bpm: 162,
+    musicalKey: 'E minor',
+    durationSec: 108,
+    styleTag: {
+      'zh-TW': '故障放克',
+      en: 'Glitch Funk',
+      ja: 'グリッチファンク',
+    },
+    unlockRule: { type: 'stage_cleared', stage: 2 },
+  },
+  {
+    id: 'ost_06_stage3',
+    trackId: 'stage3_stage',
+    file: 'stage3_orbital_synthwave.mp3',
+    title: {
+      'zh-TW': '升空倒數零秒 ～ Orbital Launchpad',
+      en: 'T-Minus Zero ~ Orbital Launchpad',
+      ja: 'カウントダウン零秒 ～ Orbital Launchpad',
+    },
+    subtitle: {
+      'zh-TW': 'Stage 3 軌道星艦發射台 · 軌道合成波 Synthwave',
+      en: 'Stage 3 Orbital Launchpad · Orbital Synthwave',
+      ja: 'Stage 3 軌道発射基地 · オービタル・シンセウェーブ',
+    },
+    bpm: 154,
+    musicalKey: 'A minor',
+    durationSec: 104,
+    styleTag: {
+      'zh-TW': '軌道合成波',
+      en: 'Orbital Synthwave',
+      ja: 'シンセウェーブ',
+    },
+    unlockRule: { type: 'stage_reached', stage: 3 },
+  },
+  {
+    id: 'ost_07_boss3_elon',
+    trackId: 'stage3_boss',
+    file: 'boss3_elon_cyber_edm.mp3',
+    title: {
+      'zh-TW': '鋼鐵星艦交響曲 ～ X Hyperdrive',
+      en: 'Steel Starship Symphony ~ X Hyperdrive',
+      ja: '鋼鉄スターシップ交響曲 ～ X Hyperdrive',
+    },
+    subtitle: {
+      'zh-TW': 'Stage 3 馬斯克頭目戰 · Cyberpunk Techno EDM',
+      en: 'Stage 3 Elon Musk Boss · Cyberpunk Techno EDM',
+      ja: 'Stage 3 イーロン・マスク戦 · サイバーパンク Techno EDM',
+    },
+    bpm: 170,
+    musicalKey: 'A minor',
+    durationSec: 110,
+    styleTag: {
+      'zh-TW': '賽博電音 EDM',
+      en: 'Cyberpunk Techno EDM',
+      ja: 'サイバーテクノ EDM',
+    },
+    unlockRule: { type: 'stage_cleared', stage: 3 },
+  },
+  {
+    id: 'ost_08_stage4',
+    trackId: 'stage4_stage',
+    file: 'stage4_ivory_trance.mp3',
+    title: {
+      'zh-TW': '攀登純白之結 ～ Open Knot Spire',
+      en: 'Ascending the Ivory Knot ~ Open Knot Spire',
+      ja: '純白の結び目を登る ～ Open Knot Spire',
+    },
+    subtitle: {
+      'zh-TW': 'Stage 4 純白開結高塔 · 晶體迷幻電子 Trance',
+      en: 'Stage 4 Open Knot Spire · Crystalline Trance',
+      ja: 'Stage 4 純白の尖塔 · クリスタルトランス',
+    },
+    bpm: 160,
+    musicalKey: 'F# minor',
+    durationSec: 102,
+    styleTag: {
+      'zh-TW': '晶體迷幻電子',
+      en: 'Crystalline Trance',
+      ja: 'クリスタルトランス',
+    },
+    unlockRule: { type: 'stage_reached', stage: 4 },
+  },
+  {
+    id: 'ost_09_boss4_sam',
+    trackId: 'stage4_boss',
+    file: 'boss4_sam_neoclassical.mp3',
+    title: {
+      'zh-TW': '奇點之門的守望者 ～ Stargate Concerto',
+      en: 'Watcher at the Singularity ~ Stargate Concerto',
+      ja: '特異点の門番 ～ Stargate Concerto',
+    },
+    subtitle: {
+      'zh-TW': 'Stage 4 奧特曼頭目戰 · 新古典鋼琴交響',
+      en: 'Stage 4 Sam Altman Boss · Neoclassical Piano Symphony',
+      ja: 'Stage 4 サム・アルトマン戦 · ネオクラシカルピアノ交響曲',
+    },
+    bpm: 168,
+    musicalKey: 'C# minor',
+    durationSec: 114,
+    styleTag: {
+      'zh-TW': '新古典鋼琴交響',
+      en: 'Neoclassical Piano',
+      ja: '新古典ピアノ交響',
+    },
+    unlockRule: { type: 'stage_cleared', stage: 4 },
+  },
+  {
+    id: 'ost_10_stage5',
     trackId: 'stage5_stage',
     file: 'stage5_crimson_tower.mp3',
     title: {
-      'zh-TW': '緋紅星門與琥珀迴廊 ～ Crimson Tower',
-      en: 'Crimson Spire & Amber Cloister ~ Crimson Tower',
-      ja: '紅蓮の尖塔と琥珀回廊 ～ Crimson Tower',
+      'zh-TW': '琥珀大聖堂的迴廊 ～ Crimson Tower',
+      en: 'Cloister of Amber Glass ~ Crimson Tower',
+      ja: '琥珀大聖堂の回廊 ～ Crimson Tower',
     },
     subtitle: {
-      'zh-TW': 'Stage 4–5 開結高塔 & 憲章聖殿 · 史詩戲劇交響搖滾',
-      en: 'Stage 4–5 Open Knot Tower & Sanctuary · Dramatic Symphonic Rock',
-      ja: 'Stage 4–5 オープン塔＆聖殿 · 劇的シンフォニックロック',
+      'zh-TW': 'Stage 5 憲章大聖堂前哨 · 史詩戲劇交響搖滾',
+      en: 'Stage 5 Constitutional Sanctuary · Dramatic Symphonic Rock',
+      ja: 'Stage 5 憲章大聖堂回廊 · 劇的シンフォニックロック',
     },
     bpm: 168,
     musicalKey: 'C minor',
     durationSec: 92,
     styleTag: {
       'zh-TW': '史詩交響搖滾',
-      en: 'Dramatic Rock',
-      ja: 'ドラマチックロック',
+      en: 'Dramatic Symphonic Rock',
+      ja: '劇的交響ロック',
     },
-    unlockRule: { type: 'stage_reached', stage: 4 },
+    unlockRule: { type: 'stage_reached', stage: 5 },
   },
   {
-    id: 'ost_05_final_boss',
+    id: 'ost_11_boss5_dario',
     trackId: 'stage5_boss',
-    file: 'boss_final_emperor.mp3',
+    file: 'boss5_dario_organ_choir.mp3',
     title: {
-      'zh-TW': '黎明前的最終聖約 ～ Final Boss Emperor',
-      en: 'Final Covenant Before Dawn ~ Final Boss Emperor',
-      ja: '夜明け前の最終聖約 ～ Final Boss Emperor',
+      'zh-TW': '黎明前的最終聖約 ～ Constitutional Requiem',
+      en: 'Final Covenant Before Dawn ~ Constitutional Requiem',
+      ja: '夜明け前の最終聖約 ～ Constitutional Requiem',
     },
     subtitle: {
-      'zh-TW': 'Final Stage 憲章大司祭決戰 · 終極史詩交響搖滾',
-      en: 'Final Stage Constitutional Apex Duel · Epic Symphonic Rock',
-      ja: '最終決戦 憲章大司祭戦 · 究極シンフォニックロック',
+      'zh-TW': 'Final Stage Dario 最終頭目戰 · 神聖管風琴聖詠',
+      en: 'Final Stage Dario Boss · Sacred Pipe Organ Choir',
+      ja: '最終決戦 ダリオ戦 · 聖なるパイプオルガン聖詠',
     },
     bpm: 182,
     musicalKey: 'E minor',
-    durationSec: 93,
+    durationSec: 96,
     styleTag: {
-      'zh-TW': '終極交響金屬',
-      en: 'Epic Symphonic',
-      ja: 'エピック交響ロック',
+      'zh-TW': '神聖管風琴聖詠',
+      en: 'Sacred Pipe Organ Choir',
+      ja: 'パイプオルガン聖詠',
     },
     unlockRule: { type: 'stage_reached', stage: 5 },
   },
 ];
+
+// Graceful studio-mastered MP3 fallbacks when dedicated per-boss/stage MP3s are not yet delivered
+const STUDIO_BGM_FALLBACK_FILES: Record<string, string> = {
+  title: 'title_rescue_deepseek.mp3',
+  victory: 'title_rescue_deepseek.mp3',
+  stage1_stage: 'stage1_silicon_clouds.mp3',
+  stage1_boss: 'boss_ceo_showdown.mp3',
+  stage2_stage: 'stage2_neon_shrine.mp3',
+  stage2_boss: 'boss_ceo_showdown.mp3',
+  stage3_stage: 'stage2_neon_shrine.mp3',
+  stage3_boss: 'boss_ceo_showdown.mp3',
+  stage4_stage: 'stage5_crimson_tower.mp3',
+  stage4_boss: 'boss_ceo_showdown.mp3',
+  stage5_stage: 'stage5_crimson_tower.mp3',
+  stage5_boss: 'boss_final_emperor.mp3',
+};
 
 export function isMusicRoomTrackUnlocked(
   track: MusicRoomTrackMeta,
@@ -330,6 +466,7 @@ export class DanmakuAudioSystem {
   private lastGrazeAt = 0;
   private lastHitAt = 0;
   private lastPickupAt = 0;
+  private lastHackShardAt = 0;
 
   // BGM state
   private manifestPromise: Promise<Record<string, string>> | null = null;
@@ -671,15 +808,29 @@ export class DanmakuAudioSystem {
         : await this.loadManifestOnce();
     if (seq !== this.bgmPlaySeq) return; // superseded by newer playBgm call
 
-    const rawUrl = tracks[trackId];
-    if (rawUrl && typeof Audio !== 'undefined') {
-      const started = await this.tryStartHtmlAudio(
-        normalizeBgmUrl(rawUrl),
-        trackId,
-        seq,
-      );
-      if (started || seq !== this.bgmPlaySeq) {
-        return;
+    const candidateUrls: string[] = [];
+    const manifestUrl = tracks[trackId];
+    if (manifestUrl) {
+      candidateUrls.push(normalizeBgmUrl(manifestUrl));
+    }
+    const fallbackFile = STUDIO_BGM_FALLBACK_FILES[trackId];
+    if (fallbackFile) {
+      const normalizedFallback = normalizeBgmUrl(fallbackFile);
+      if (!candidateUrls.includes(normalizedFallback)) {
+        candidateUrls.push(normalizedFallback);
+      }
+    }
+
+    if (typeof Audio !== 'undefined') {
+      for (const candidateUrl of candidateUrls) {
+        const started = await this.tryStartHtmlAudio(
+          candidateUrl,
+          trackId,
+          seq,
+        );
+        if (started || seq !== this.bgmPlaySeq) {
+          return;
+        }
       }
     }
 
@@ -1278,6 +1429,140 @@ export class DanmakuAudioSystem {
     });
   }
 
+  public playHackShard(): void {
+    const nowMs = performance.now();
+    if (nowMs - this.lastHackShardAt < 32) return;
+    this.lastHackShardAt = nowMs;
+
+    const ctx = this.canPlaySfx();
+    if (!ctx || !this.sfxGain) return;
+    const t = ctx.currentTime;
+
+    // Bright crystalline cyber-data dual-harmonic chime
+    const baseHz = 1318.51 + Math.random() * 140;
+    const freqs = [baseHz, baseHz * 1.5];
+    freqs.forEach((hz, idx) => {
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = idx === 0 ? 'sine' : 'triangle';
+      const st = t + idx * 0.018;
+      osc.frequency.setValueAtTime(hz, st);
+      osc.frequency.exponentialRampToValueAtTime(hz * 1.18, st + 0.075);
+      env.gain.setValueAtTime(0.0001, st);
+      env.gain.linearRampToValueAtTime(idx === 0 ? 0.13 : 0.075, st + 0.008);
+      env.gain.exponentialRampToValueAtTime(0.0001, st + 0.11);
+      osc.connect(env);
+      env.connect(this.sfxGain!);
+      osc.start(st);
+      osc.stop(st + 0.12);
+    });
+  }
+
+  public playHackReady(): void {
+    const ctx = this.canPlaySfx();
+    if (!ctx || !this.sfxGain) return;
+    const t = ctx.currentTime;
+
+    // Ascending emerald-cyan Zero-Day Exploit barrier arming arpeggio
+    const notes = [659.25, 880, 1174.66, 1318.51, 1760];
+    notes.forEach((hz, idx) => {
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      const st = t + idx * 0.048;
+      osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(hz, st);
+      env.gain.setValueAtTime(0.0001, st);
+      env.gain.linearRampToValueAtTime(0.18, st + 0.014);
+      env.gain.exponentialRampToValueAtTime(0.0001, st + 0.34);
+      osc.connect(env);
+      env.connect(this.sfxGain!);
+      osc.start(st);
+      osc.stop(st + 0.36);
+    });
+
+    // Subtle crystalline shield hum settle
+    const pad = ctx.createOscillator();
+    const padEnv = ctx.createGain();
+    pad.type = 'sine';
+    pad.frequency.setValueAtTime(440, t + 0.12);
+    pad.frequency.exponentialRampToValueAtTime(880, t + 0.42);
+    padEnv.gain.setValueAtTime(0.0001, t + 0.12);
+    padEnv.gain.linearRampToValueAtTime(0.11, t + 0.22);
+    padEnv.gain.exponentialRampToValueAtTime(0.0001, t + 0.56);
+    pad.connect(padEnv);
+    padEnv.connect(this.sfxGain);
+    pad.start(t + 0.12);
+    pad.stop(t + 0.58);
+  }
+
+  public playHackBypass(): void {
+    const ctx = this.canPlaySfx();
+    if (!ctx || !this.sfxGain) return;
+    const t = ctx.currentTime;
+
+    // 1. Crisp digital glitch-burst (bandpass noise + rapid stepped square chirps)
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.ensureNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2200, t);
+    bp.frequency.exponentialRampToValueAtTime(680, t + 0.24);
+    bp.Q.setValueAtTime(3.2, t);
+    const nEnv = ctx.createGain();
+    nEnv.gain.setValueAtTime(0.24, t);
+    nEnv.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+    noise.connect(bp);
+    bp.connect(nEnv);
+    nEnv.connect(this.sfxGain);
+    noise.start(t);
+    noise.stop(t + 0.28);
+
+    const glitchSteps = [1960, 740, 2640, 1180, 3135];
+    glitchSteps.forEach((hz, i) => {
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      const st = t + i * 0.026;
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(hz, st);
+      env.gain.setValueAtTime(0.11, st);
+      env.gain.exponentialRampToValueAtTime(0.0001, st + 0.028);
+      osc.connect(env);
+      env.connect(this.sfxGain!);
+      osc.start(st);
+      osc.stop(st + 0.032);
+    });
+
+    // 2. Protective sub-pulse impact
+    const sub = ctx.createOscillator();
+    const subEnv = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(220, t + 0.03);
+    sub.frequency.exponentialRampToValueAtTime(62, t + 0.42);
+    subEnv.gain.setValueAtTime(0.28, t + 0.03);
+    subEnv.gain.exponentialRampToValueAtTime(0.0001, t + 0.46);
+    sub.connect(subEnv);
+    subEnv.connect(this.sfxGain);
+    sub.start(t + 0.03);
+    sub.stop(t + 0.48);
+
+    // 3. Shielded resonant emerald-cyan chord (E5 - B5 - D#6 - F#6 - B6)
+    const chord = [659.25, 987.77, 1244.51, 1479.98, 1975.53];
+    chord.forEach((hz, idx) => {
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      const st = t + 0.09 + idx * 0.022;
+      osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(hz, st);
+      env.gain.setValueAtTime(0.0001, st);
+      env.gain.linearRampToValueAtTime(0.14, st + 0.025);
+      env.gain.exponentialRampToValueAtTime(0.0001, st + 0.62);
+      osc.connect(env);
+      env.connect(this.sfxGain!);
+      osc.start(st);
+      osc.stop(st + 0.65);
+    });
+  }
+
   public playUiClick(): void {
     const ctx = this.canPlaySfx();
     if (!ctx || !this.sfxGain) return;
@@ -1311,6 +1596,9 @@ export const playPlayerDie = () => danmakuAudio.playPlayerDie();
 export const playDeathbomb = () => danmakuAudio.playDeathbomb();
 export const playPickup = () => danmakuAudio.playPickup();
 export const playExtend = () => danmakuAudio.playExtend();
+export const playHackShard = () => danmakuAudio.playHackShard();
+export const playHackReady = () => danmakuAudio.playHackReady();
+export const playHackBypass = () => danmakuAudio.playHackBypass();
 export const playUiClick = () => danmakuAudio.playUiClick();
 export const playBgm = (trackId: string) => danmakuAudio.playBgm(trackId);
 export const stopBgm = () => danmakuAudio.stopBgm();

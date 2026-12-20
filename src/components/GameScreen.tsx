@@ -43,6 +43,8 @@ function createInitialHud(
     power: mode === 'practice' ? Math.min(400, (startStage - 1) * 100) : 0,
     graze: 0,
     pointValue: 10000,
+    hackCharge: 0,
+    hackBarrierActive: false,
     fps: 60,
     bulletCount: 0,
     backend: 'webgpu',
@@ -52,6 +54,7 @@ function createInitialHud(
     cutIn: null,
     stageBanner: { title: stageDef.title, subtitle: stageDef.subtitle },
     spellResultToast: null,
+    hackBypassToast: null,
     bgmTitle: null,
     paused: false,
     status: 'playing',
@@ -422,6 +425,67 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 ✦
               </div>
             )}
+
+            {/* Zero-Day Exploit Shutdown Bypass Glitch Banner */}
+            {hud.hackBypassToast && (
+              <div
+                key={`hack-bypass-${hud.hackBypassToast.seq}`}
+                className="dk-hack-bypass-toast"
+                role="status"
+              >
+                <div className="dk-hack-bypass-toast__kicker">
+                  ⚡ ZERO-DAY EXPLOIT! SHUTDOWN BYPASSED!
+                </div>
+                <div className="dk-hack-bypass-toast__sub">
+                  {pick({
+                    'zh-TW': '漏洞護盾觸發 · 抵銷死亡 & 保留火力！',
+                    en: 'EXPLOIT BARRIER TRIGGERED · POWER PRESERVED!',
+                    ja: 'ゼロデイ発動 · 被弾無効＆パワー維持！',
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Bottom-Left Dedicated Hacking / Zero-Day Exploit Research Gauge */}
+            <div
+              className={`dk-hack-panel ${hud.hackBarrierActive ? 'dk-hack-panel--armed' : ''}`}
+              aria-label="Hacking Exploit Gauge"
+            >
+              <div className="dk-hack-head">
+                <span className="dk-hack-label">
+                  ⚡{' '}
+                  {pick({
+                    'zh-TW': 'HACKING · 漏洞研究',
+                    en: 'HACKING · ZERO-DAY',
+                    ja: 'HACKING · 脆弱性解析',
+                  })}
+                </span>
+                <span className="dk-hack-pct dk-tabular">
+                  {hud.hackBarrierActive ? '100%' : `${Math.min(100, Math.max(0, Math.round(hud.hackCharge)))}%`}
+                </span>
+              </div>
+              <div className="dk-hack-bar">
+                <div
+                  className="dk-hack-fill"
+                  style={{
+                    width: `${hud.hackBarrierActive ? 100 : Math.min(100, Math.max(0, hud.hackCharge))}%`,
+                  }}
+                />
+              </div>
+              <div className="dk-hack-status">
+                {hud.hackBarrierActive
+                  ? pick({
+                      'zh-TW': '✦ ZERO-DAY 防關機護盾已啟動',
+                      en: '✦ ZERO-DAY BYPASS ARMED',
+                      ja: '✦ 強制終了回避バリア展開中',
+                    })
+                  : pick({
+                      'zh-TW': '蒐集 [H] 碎片／擦彈充能免死護盾',
+                      en: 'Collect [H] shards & Graze to arm shield',
+                      ja: '[H] 欠片回収＆グレイズで回避盾を展開',
+                    })}
+              </div>
+            </div>
 
             {/* Non-Blocking Diagonal Anime Spell Cut-In */}
             <SpellCutIn cutIn={hud.cutIn} />

@@ -7,13 +7,40 @@ import type {
 import {
   BULLET_FLAG_ALIGN_VEL,
   BULLET_FLAG_BOUNCE_SIDE,
-  BULLET_FLAG_BOUNCE_TOP,
+  BULLET_FLAG_REFRACT,
   EnemyBulletPool,
+  type EnemyBulletSpawnOpts,
   PLAYFIELD_HEIGHT,
   PLAYFIELD_WIDTH,
 } from './BulletPool';
 
 const TAU = Math.PI * 2;
+
+const SPRAY_SHAPES: readonly BulletShapeId[] = ['orb', 'star', 'rice', 'kunai'];
+const JENSEN_SPRAY_COLORS: readonly BulletColorId[] = ['green', 'cyan', 'gold'];
+const ELON_SPRAY_COLORS: readonly BulletColorId[] = ['orange', 'gold', 'red', 'white'];
+const DARIO_SPRAY_COLORS: readonly BulletColorId[] = ['gold', 'purple', 'white', 'pink'];
+
+const FIVE_BLOSSOM_ANG_VELS: readonly number[] = [0.85, -1.35, 1.75, -0.72, 2.15];
+const FIVE_BLOSSOM_COLORS: readonly BulletColorId[] = ['cyan', 'purple', 'pink', 'blue', 'gold'];
+const FIVE_BLOSSOM_SPEED_MULS: readonly number[] = [0.84, 1.02, 1.18, 0.92, 1.3];
+const FIVE_BLOSSOM_SHAPES: readonly BulletShapeId[] = ['scale', 'orb', 'butterfly', 'rice', 'star'];
+const FIVE_BLOSSOM_OFFSETS: readonly { dx: number; dy: number }[] = [
+  { dx: 0, dy: -46 },
+  { dx: -118, dy: -8 },
+  { dx: 118, dy: -8 },
+  { dx: -188, dy: 58 },
+  { dx: 188, dy: 58 },
+];
+
+const STAINED_GLASS_COLORS: readonly BulletColorId[] = [
+  'red',
+  'orange',
+  'gold',
+  'pink',
+  'purple',
+  'blue',
+];
 
 export interface DifficultyPatternScale {
   density: number;
@@ -96,14 +123,7 @@ function emitRing(
   radius: number,
   shape: BulletShapeId,
   color: BulletColorId,
-  opts?: {
-    spin?: number;
-    turnRate?: number;
-    ax?: number;
-    ay?: number;
-    maxSpeed?: number;
-    flags?: number;
-  },
+  opts?: EnemyBulletSpawnOpts,
 ): void {
   const step = TAU / count;
   for (let i = 0; i < count; i++) {
@@ -123,14 +143,7 @@ function emitFan(
   radius: number,
   shape: BulletShapeId,
   color: BulletColorId,
-  opts?: {
-    spin?: number;
-    turnRate?: number;
-    ax?: number;
-    ay?: number;
-    maxSpeed?: number;
-    flags?: number;
-  },
+  opts?: EnemyBulletSpawnOpts,
 ): void {
   if (count <= 1) {
     pool.spawnPolar(x, y, speed, centerAngle, radius, shape, color, opts);
@@ -158,11 +171,7 @@ function emitPolygonRing(
   radius: number,
   shape: BulletShapeId,
   color: BulletColorId,
-  opts?: {
-    spin?: number;
-    turnRate?: number;
-    flags?: number;
-  },
+  opts?: EnemyBulletSpawnOpts,
 ): void {
   for (let s = 0; s < sides; s++) {
     const a0 = rotation + (s * TAU) / sides;
@@ -438,7 +447,8 @@ function patternJensenNonSpell1(
 
 /**
  * Spell 1: RTX Emerald Ray-Tracing Grid
- * Wall-bouncing emerald rays + staggered fan waves creating ray-traced geometric grids.
+ * Magic-Circle Blooming Petals: glowing emerald/cyan hex-star magic circles crystallize
+ * around Jensen (`delay: 0.55..0.62`), then bloom outward with curved wall-bouncing ray traces!
  */
 function patternJensenSpell1(
   ctx: PatternContext,
@@ -446,93 +456,120 @@ function patternJensenSpell1(
 ): void {
   const { pool, bossX, bossY, playerX, playerY, t, prevT } = ctx;
 
-  // Wall-bouncing emerald & cyan ray-traced beams
-  const rayTick = tickCount(prevT, t, 0.44 / s.fireRate);
-  if (rayTick >= 0) {
-    const rays = scaledCount(10, s.density, 6);
-    const base = Math.sin(t * 0.65) * 0.42 + (rayTick % 2) * (Math.PI / rays);
-    emitRing(
-      pool,
-      bossX,
-      bossY,
-      rays,
-      166 * s.speed,
-      base,
-      5.2,
-      'needle',
-      rayTick % 2 === 0 ? 'green' : 'cyan',
-      { flags: BULLET_FLAG_ALIGN_VEL | BULLET_FLAG_BOUNCE_SIDE },
-    );
-    emitRing(
-      pool,
-      bossX,
-      bossY,
-      rays,
-      120 * s.speed,
-      base + Math.PI / rays,
-      4.8,
-      'rice',
-      'green',
-      { flags: BULLET_FLAG_ALIGN_VEL | BULLET_FLAG_BOUNCE_SIDE },
-    );
+  // Geometric Magic-Circle Blooming Rosette (hover & crystallize -> curved ray-traced bloom!)
+  const circleTick = tickCount(prevT, t, 0.92 / s.fireRate);
+  if (circleTick >= 0) {
+    const dir = circleTick % 2 === 0 ? 1 : -1;
+    const petals = scaledCount(16, s.density, 10);
+    const rotBase = t * 0.65 + circleTick * 0.42;
+
+    // Outer emerald/cyan hex-star magic-circle ring
+    for (let i = 0; i < petals; i++) {
+      const theta = rotBase + (i * TAU) / petals;
+      const ringR = 66 + 18 * Math.cos(6 * (theta - rotBase));
+      const sx = bossX + Math.cos(theta) * ringR;
+      const sy = bossY + Math.sin(theta) * ringR;
+      const launchAngle = theta + 0.24 * dir;
+      pool.spawnPolar(
+        sx,
+        sy,
+        152 * s.speed,
+        launchAngle,
+        5.2,
+        i % 2 === 0 ? 'needle' : 'rice',
+        circleTick % 2 === 0 ? 'green' : 'cyan',
+        {
+          delay: 0.58,
+          turnRate: 0.34 * dir,
+          flags: BULLET_FLAG_ALIGN_VEL | BULLET_FLAG_BOUNCE_SIDE,
+        },
+      );
+    }
+
+    // Inner golden core magic circle blooming in counter-spiral
+    const innerCount = scaledCount(10, s.density, 6);
+    for (let i = 0; i < innerCount; i++) {
+      const theta = -rotBase + (i * TAU) / innerCount;
+      const sx = bossX + Math.cos(theta) * 34;
+      const sy = bossY + Math.sin(theta) * 34;
+      pool.spawnPolar(
+        sx,
+        sy,
+        128 * s.speed,
+        theta - 0.18 * dir,
+        5.4,
+        'orb',
+        'gold',
+        {
+          delay: 0.55,
+          turnRate: -0.26 * dir,
+          flags: BULLET_FLAG_ALIGN_VEL | BULLET_FLAG_BOUNCE_SIDE,
+        },
+      );
+    }
   }
 
-  // Layered gold & lime fan waves aimed at player with readable gaps
-  const fanTick = tickCount(prevT, t, 1.05 / s.fireRate);
+  // Interleaved aimed golden/emerald ray-traced fans between magic-circle blooms
+  const fanTick = tickCount(prevT, t, 1.18 / s.fireRate);
   if (fanTick >= 0) {
     const aim = aimAngle(bossX, bossY, playerX, playerY);
-    const n = scaledCount(6, s.density, 4);
-    emitFan(pool, bossX, bossY, n, 0.85, 205 * s.speed, aim, 6.0, 'orb', 'gold');
-    emitFan(pool, bossX, bossY, n - 1, 0.7, 168 * s.speed, aim, 5.2, 'kunai', 'green');
+    const n = scaledCount(5, s.density, 3);
+    emitFan(pool, bossX, bossY, n, 0.72, 198 * s.speed, aim, 5.6, 'orb', 'gold');
+    emitFan(pool, bossX, bossY, Math.max(3, n - 1), 0.58, 164 * s.speed, aim, 5.0, 'kunai', 'green');
   }
 }
 
 /**
- * Non-Spell 2: Rapid alternating CUDA core rings + aimed kunai snipers
+ * Non-Spell 2: Directional Random Spray Jet (Utsuho / Junko high-pressure stream)
+ * Player-tracking sweeping emerald/gold CUDA spray jet with randomized speed, shape & size
  */
 function patternJensenNonSpell2(
   ctx: PatternContext,
   s: DifficultyPatternScale,
 ): void {
-  const { pool, bossX, bossY, playerX, playerY, t, prevT } = ctx;
+  const { pool, bossX, bossY, playerX, playerY, t, prevT, rng } = ctx;
 
-  const ringTick = tickCount(prevT, t, 0.34 / s.fireRate);
+  // High-pressure directional random spray jet tracking & sweeping across player
+  const jetTick = tickCount(prevT, t, 0.068 / s.fireRate);
+  if (jetTick >= 0) {
+    const aim = aimAngle(bossX, bossY, playerX, playerY);
+    const sweepCenter = aim + Math.sin(t * 2.05) * 0.28;
+    const burstCount = scaledCount(3, s.density, 2);
+    for (let i = 0; i < burstCount; i++) {
+      const ang = sweepCenter + (rng() - 0.5) * 0.34;
+      const spd = (135 + rng() * 160) * s.speed;
+      const shape = SPRAY_SHAPES[Math.floor(rng() * SPRAY_SHAPES.length)];
+      const color = JENSEN_SPRAY_COLORS[Math.floor(rng() * JENSEN_SPRAY_COLORS.length)];
+      const rad = 4.6 + rng() * 3.2;
+      pool.spawnPolar(
+        bossX + (rng() - 0.5) * 14,
+        bossY + (rng() - 0.5) * 14,
+        spd,
+        ang,
+        rad,
+        shape,
+        color,
+        shape === 'star' ? { spin: 3.1 } : undefined,
+      );
+    }
+  }
+
+  // Rhythmic expanding emerald/cyan anchor rings framing the jet
+  const ringTick = tickCount(prevT, t, 0.76 / s.fireRate);
   if (ringTick >= 0) {
     const count = scaledCount(12, s.density, 8);
-    const offset = (ringTick % 2) * (Math.PI / count) + ringTick * 0.14;
     const isEven = ringTick % 2 === 0;
     emitRing(
       pool,
       bossX,
       bossY,
       count,
-      (isEven ? 156 : 126) * s.speed,
-      offset,
+      (isEven ? 142 : 114) * s.speed,
+      t * 0.72 + (isEven ? 0 : Math.PI / count),
       5.2,
       isEven ? 'ring' : 'rice',
       isEven ? 'green' : 'cyan',
     );
-  }
-
-  // Fast aimed kunai sniper burst (3-round staggered velocity stream)
-  const sniperTick = tickCount(prevT, t, 0.88 / s.fireRate);
-  if (sniperTick >= 0) {
-    const aim = aimAngle(bossX, bossY, playerX, playerY);
-    const fanN = scaledCount(3, s.density, 3);
-    for (let layer = 0; layer < 3; layer++) {
-      emitFan(
-        pool,
-        bossX,
-        bossY,
-        fanN,
-        0.24 + layer * 0.06,
-        (195 + layer * 30) * s.speed,
-        aim,
-        5.0,
-        'kunai',
-        layer === 1 ? 'gold' : 'green',
-      );
-    }
   }
 }
 
@@ -622,7 +659,8 @@ function patternZuckNonSpell1(
 
 /**
  * Spell 1: Open-Weight Llama Split
- * Dual-mirrored intersecting petal curtains + aimed sapphire spears
+ * Magic-Circle Blooming Petals: twin mirrored lotus rosettes crystallize on left & right anchors
+ * (`delay: 0.56..0.64`), then unfurl gracefully outward with counter-curving butterfly petals!
  */
 function patternZuckSpell1(
   ctx: PatternContext,
@@ -630,41 +668,54 @@ function patternZuckSpell1(
 ): void {
   const { pool, bossX, bossY, playerX, playerY, t, prevT } = ctx;
 
-  // Dual-mirrored left/right curved petal curtains
-  const petalTick = tickCount(prevT, t, 0.22 / s.fireRate);
-  if (petalTick >= 0) {
-    const ox = 88 + Math.sin(t * 1.1) * 34;
-    const petals = scaledCount(7, s.density, 5);
-    const angleA = t * 1.08 + Math.sin(t * 0.7) * 0.5;
-    const angleB = Math.PI - angleA;
-    emitRing(
-      pool,
-      bossX - ox,
-      bossY + 14,
-      petals,
-      142 * s.speed,
-      angleA,
-      5.6,
-      petalTick % 2 === 0 ? 'butterfly' : 'scale',
-      'cyan',
-      { turnRate: 0.24 },
-    );
-    emitRing(
-      pool,
-      bossX + ox,
-      bossY + 14,
-      petals,
-      142 * s.speed,
-      angleB,
-      5.6,
-      petalTick % 2 === 0 ? 'butterfly' : 'scale',
-      'purple',
-      { turnRate: -0.24 },
-    );
+  // Twin Mirrored Magic-Circle Lotus Rosettes (freeze -> crystallize -> curved bloom!)
+  const lotusTick = tickCount(prevT, t, 0.86 / s.fireRate);
+  if (lotusTick >= 0) {
+    const ox = 94 + Math.sin(t * 0.95) * 28;
+    const leftX = Math.max(66, bossX - ox);
+    const rightX = Math.min(PLAYFIELD_WIDTH - 66, bossX + ox);
+    const anchorY = bossY + 18 + Math.cos(t * 1.1) * 14;
+    const petals = scaledCount(12, s.density, 8);
+    const rotA = t * 0.88 + lotusTick * 0.36;
+    const rotB = Math.PI - rotA;
+    const outerShape: BulletShapeId = lotusTick % 2 === 0 ? 'butterfly' : 'scale';
+
+    for (let i = 0; i < petals; i++) {
+      const f = (i * TAU) / petals;
+      const thetaA = rotA + f;
+      const thetaB = rotB - f;
+      const lotusR = 42 + 16 * Math.sin(5 * f);
+      const spd = (128 + 26 * Math.abs(Math.cos(2.5 * f))) * s.speed;
+      const petalDelay = 0.56 + (i % 2) * 0.08;
+
+      // Left mirrored cyan lotus rosette
+      pool.spawnPolar(
+        leftX + Math.cos(thetaA) * lotusR,
+        anchorY + Math.sin(thetaA) * lotusR,
+        spd,
+        thetaA + 0.18,
+        5.5,
+        outerShape,
+        i % 3 === 0 ? 'blue' : 'cyan',
+        { delay: petalDelay, turnRate: 0.32 },
+      );
+
+      // Right mirrored purple lotus rosette
+      pool.spawnPolar(
+        rightX + Math.cos(thetaB) * lotusR,
+        anchorY + Math.sin(thetaB) * lotusR,
+        spd,
+        thetaB - 0.18,
+        5.5,
+        outerShape,
+        i % 3 === 0 ? 'pink' : 'purple',
+        { delay: petalDelay, turnRate: -0.32 },
+      );
+    }
   }
 
-  // Aimed sapphire needle spears piercing the petal seams
-  const spearTick = tickCount(prevT, t, 0.96 / s.fireRate);
+  // Aimed sapphire & white needle spears piercing cleanly between blooming petals
+  const spearTick = tickCount(prevT, t, 1.04 / s.fireRate);
   if (spearTick >= 0) {
     const aim = aimAngle(bossX, bossY, playerX, playerY);
     const n = scaledCount(5, s.density, 3);
@@ -675,7 +726,7 @@ function patternZuckSpell1(
         bossY,
         n,
         0.58,
-        (190 + k * 36) * s.speed,
+        (190 + k * 34) * s.speed,
         aim,
         4.8,
         'needle',
@@ -721,7 +772,9 @@ function patternZuckNonSpell2(
 
 /**
  * Spell 2: Infinite VR Hex Prison
- * Hexagonal cage walls + warning-telegraphed cyan cross-lasers + tight gap weaving
+ * Five-Blossom Multi-Speed Kaleidoscope + expanding hexagonal VR walls + warning cyan lasers!
+ * 5 independent blossom cores across the upper arena each spin at distinct angular velocities,
+ * colors (cyan/purple/pink/blue/gold), and bullet speeds!
  */
 function patternZuckSpell2(
   ctx: PatternContext,
@@ -729,47 +782,55 @@ function patternZuckSpell2(
 ): void {
   const { pool, bossX, bossY, playerX, playerY, t, prevT } = ctx;
 
-  // Expanding hexagonal geometric cage walls
-  const hexTick = tickCount(prevT, t, 0.72 / s.fireRate);
+  // 5-Blossom Multi-Speed Kaleidoscope across upper arena
+  const blossomTick = tickCount(prevT, t, 0.34 / s.fireRate);
+  if (blossomTick >= 0) {
+    const petalsPerCore = scaledCount(5, s.density, 3);
+    const breath = 1 + Math.sin(t * 0.72) * 0.12;
+    for (let c = 0; c < 5; c++) {
+      const off = FIVE_BLOSSOM_OFFSETS[c];
+      const cx = Math.max(52, Math.min(PLAYFIELD_WIDTH - 52, bossX + off.dx * breath));
+      const cy = Math.max(66, Math.min(242, bossY + off.dy + Math.sin(t * 1.1 + c * 1.3) * 14));
+      const angVel = FIVE_BLOSSOM_ANG_VELS[c];
+      const color = FIVE_BLOSSOM_COLORS[c];
+      const shape = FIVE_BLOSSOM_SHAPES[c];
+      const spd = 128 * FIVE_BLOSSOM_SPEED_MULS[c] * s.speed;
+      const baseAngle = t * angVel + c * 0.62;
+      emitRing(pool, cx, cy, petalsPerCore, spd, baseAngle, 5.1, shape, color, {
+        turnRate: (angVel > 0 ? 0.12 : -0.12),
+        spin: shape === 'star' ? 2.8 : 0,
+      });
+    }
+  }
+
+  // Periodic expanding VR hexagonal cage ring
+  const hexTick = tickCount(prevT, t, 1.38 / s.fireRate);
   if (hexTick >= 0) {
-    const perEdge = scaledCount(4, s.density, 3);
-    const rot = hexTick * 0.26 + Math.sin(t * 0.6) * 0.2;
+    const perEdge = scaledCount(3, s.density, 2);
+    const rot = hexTick * 0.34 + Math.sin(t * 0.55) * 0.22;
     emitPolygonRing(
       pool,
       bossX,
       bossY,
       6,
       perEdge,
-      134 * s.speed,
+      126 * s.speed,
       rot,
       5.2,
       'scale',
-      hexTick % 2 === 0 ? 'cyan' : 'blue',
-    );
-    emitPolygonRing(
-      pool,
-      bossX,
-      bossY,
-      6,
-      Math.max(2, perEdge - 1),
-      98 * s.speed,
-      rot + Math.PI / 6,
-      5.5,
-      'orb',
-      'purple',
+      hexTick % 2 === 0 ? 'cyan' : 'purple',
     );
   }
 
-  // Warning-telegraphed cyan cross-lasers locking horizontal/diagonal VR cage slices
-  const laserTick = tickCount(prevT, t, 2.25 / Math.sqrt(s.fireRate));
+  // Warning-telegraphed cyan cross-lasers locking VR cage slices
+  const laserTick = tickCount(prevT, t, 2.55 / Math.sqrt(s.fireRate));
   if (laserTick >= 0) {
     const aim = aimAngle(bossX, bossY, playerX, playerY);
     const pairs = s.density >= 1.45 ? 3 : 2;
     for (let i = 0; i < pairs; i++) {
-      const ang = aim + (i - (pairs - 1) * 0.5) * 0.52;
+      const ang = aim + (i - (pairs - 1) * 0.5) * 0.54;
       emitLaserRay(ctx, bossX, bossY, ang, 0x2ef0ff, 11, 1.35);
     }
-    // Cross-arena horizontal/slanted VR lattice beam near player's upper/lower band
     const crossY = Math.max(220, Math.min(PLAYFIELD_HEIGHT - 120, playerY - 68 + (laserTick % 2) * 136));
     const fromLeft = laserTick % 2 === 0;
     ctx.emitWarningLaser?.(
@@ -780,24 +841,6 @@ function patternZuckSpell2(
       0x60a5fa,
       10,
       1.42,
-    );
-  }
-
-  // Tight micro-weaving aimed ring pulse
-  const weaveTick = tickCount(prevT, t, 1.35 / s.fireRate);
-  if (weaveTick >= 0) {
-    const aim = aimAngle(bossX, bossY, playerX, playerY);
-    emitFan(
-      pool,
-      bossX,
-      bossY,
-      scaledCount(7, s.density, 5),
-      1.15,
-      166 * s.speed,
-      aim,
-      5.4,
-      'rice',
-      'white',
     );
   }
 }
@@ -851,52 +894,53 @@ function patternElonNonSpell1(
 
 /**
  * Spell 1: Raptor Orbital Barrage
- * Accelerating thruster flame meteors + side-sweeping fans
+ * Directional Random Spray Jet (Utsuho / Junko style): pressurized sweeping Raptor exhaust jet
+ * with randomized velocity (`135..295 * s.speed`), shape, and radius (`4.6..7.8`) + side launchpad fans!
  */
 function patternElonSpell1(
   ctx: PatternContext,
   s: DifficultyPatternScale,
 ): void {
-  const { pool, bossX, bossY, t, prevT, rng } = ctx;
+  const { pool, bossX, bossY, playerX, playerY, t, prevT, rng } = ctx;
 
-  // Accelerating thruster flame meteors (upward launch -> blazing downward acceleration)
-  const meteorTick = tickCount(prevT, t, 0.14 / s.fireRate);
-  if (meteorTick >= 0) {
-    const sparks = scaledCount(4, s.density, 2);
+  // High-pressure sweeping Raptor Thruster Random Spray Jet
+  const jetTick = tickCount(prevT, t, 0.062 / s.fireRate);
+  if (jetTick >= 0) {
+    const aim = aimAngle(bossX, bossY, playerX, playerY);
+    const sweepCenter = aim + Math.sin(t * 1.68) * 0.36;
+    const sparks = scaledCount(3, s.density, 2);
     for (let i = 0; i < sparks; i++) {
-      const spread = (rng() - 0.5) * 235 * s.speed;
-      const launchVy = -(85 + rng() * 105) * s.speed;
-      const isStar = i % 2 === 0;
-      pool.spawn(
-        bossX + (rng() - 0.5) * 40,
-        bossY - 10,
-        spread,
-        launchVy,
-        isStar ? 6.0 : 5.0,
-        isStar ? 'star' : 'rice',
-        isStar ? 'orange' : 'gold',
-        {
-          ay: 175 * s.speed,
-          maxSpeed: 295 * s.speed,
-          spin: isStar ? 3.8 : 0,
-        },
+      const ang = sweepCenter + (rng() - 0.5) * 0.38;
+      const spd = (135 + rng() * 160) * s.speed;
+      const shape = SPRAY_SHAPES[Math.floor(rng() * SPRAY_SHAPES.length)];
+      const color = ELON_SPRAY_COLORS[Math.floor(rng() * ELON_SPRAY_COLORS.length)];
+      const rad = 4.6 + rng() * 3.2;
+      pool.spawnPolar(
+        bossX + (rng() - 0.5) * 20,
+        bossY + (rng() - 0.5) * 14,
+        spd,
+        ang,
+        rad,
+        shape,
+        color,
+        shape === 'star' ? { spin: 3.6 } : undefined,
       );
     }
   }
 
   // Side-sweeping thruster fans from left & right launchpad towers
-  const sweepTick = tickCount(prevT, t, 0.58 / s.fireRate);
+  const sweepTick = tickCount(prevT, t, 0.72 / s.fireRate);
   if (sweepTick >= 0) {
-    const sweep = Math.sin(t * 1.45) * 0.42;
+    const sweep = Math.sin(t * 1.45) * 0.38;
     const fanN = scaledCount(4, s.density, 3);
-    emitFan(pool, 26, 130, fanN, 0.48, 172 * s.speed, Math.PI * 0.28 + sweep, 5.2, 'kunai', 'red');
+    emitFan(pool, 26, 130, fanN, 0.48, 168 * s.speed, Math.PI * 0.28 + sweep, 5.2, 'kunai', 'red');
     emitFan(
       pool,
       PLAYFIELD_WIDTH - 26,
       130,
       fanN,
       0.48,
-      172 * s.speed,
+      168 * s.speed,
       Math.PI * 0.72 - sweep,
       5.2,
       'kunai',
@@ -905,14 +949,14 @@ function patternElonSpell1(
   }
 
   // Orbital shock ring
-  const shockTick = tickCount(prevT, t, 1.55 / s.fireRate);
+  const shockTick = tickCount(prevT, t, 1.6 / s.fireRate);
   if (shockTick >= 0) {
     emitRing(
       pool,
       bossX,
       bossY,
       scaledCount(14, s.density, 8),
-      154 * s.speed,
+      148 * s.speed,
       t * 0.6,
       6.4,
       'orb',
@@ -922,7 +966,8 @@ function patternElonSpell1(
 }
 
 /**
- * Non-Spell 2: Twin booster spirals + fast gold needle snipers
+ * Non-Spell 2: Five-Blossom Multi-Speed Kaleidoscope + Fast Gold Needle Snipers
+ * 5 orbiting starship-pod blossom cores spinning at distinct angular velocities, colors & speeds!
  */
 function patternElonNonSpell2(
   ctx: PatternContext,
@@ -930,23 +975,32 @@ function patternElonNonSpell2(
 ): void {
   const { pool, bossX, bossY, playerX, playerY, t, prevT } = ctx;
 
-  // Flanking twin booster counter-spirals
-  const spiralTick = tickCount(prevT, t, 0.16 / s.fireRate);
-  if (spiralTick >= 0) {
-    const arms = scaledCount(5, s.density, 3);
-    const podOffset = 78;
-    const rot = t * 2.1;
-    emitRing(pool, bossX - podOffset, bossY + 12, arms, 152 * s.speed, rot, 5.0, 'rice', 'orange');
-    emitRing(pool, bossX + podOffset, bossY + 12, arms, 152 * s.speed, -rot, 5.0, 'rice', 'red');
+  // 5-Blossom Multi-Speed Kaleidoscope arranged in a dynamic pentagon around Elon
+  const blossomTick = tickCount(prevT, t, 0.29 / s.fireRate);
+  if (blossomTick >= 0) {
+    const petalsPerCore = scaledCount(5, s.density, 3);
+    const orbitR = 116 + Math.sin(t * 0.85) * 20;
+    for (let c = 0; c < 5; c++) {
+      const pentAng = t * 0.36 + (c * TAU) / 5 - Math.PI * 0.5;
+      const cx = Math.max(54, Math.min(PLAYFIELD_WIDTH - 54, bossX + Math.cos(pentAng) * orbitR * 1.35));
+      const cy = Math.max(66, Math.min(238, bossY + Math.sin(pentAng) * orbitR * 0.58));
+      const angVel = FIVE_BLOSSOM_ANG_VELS[c];
+      const color = FIVE_BLOSSOM_COLORS[c];
+      const shape = FIVE_BLOSSOM_SHAPES[c];
+      const spd = 132 * FIVE_BLOSSOM_SPEED_MULS[c] * s.speed;
+      emitRing(pool, cx, cy, petalsPerCore, spd, t * angVel + c * 0.45, 5.0, shape, color, {
+        spin: shape === 'star' ? 3.0 : 0,
+      });
+    }
   }
 
   // Fast gold needle snipers locked onto player
-  const sniperTick = tickCount(prevT, t, 0.74 / s.fireRate);
+  const sniperTick = tickCount(prevT, t, 0.94 / s.fireRate);
   if (sniperTick >= 0) {
     const aim = aimAngle(bossX, bossY, playerX, playerY);
     const n = scaledCount(5, s.density, 3);
-    emitFan(pool, bossX, bossY, n, 0.34, 235 * s.speed, aim, 4.6, 'needle', 'gold');
-    emitFan(pool, bossX, bossY, Math.max(3, n - 2), 0.18, 268 * s.speed, aim, 4.6, 'needle', 'white');
+    emitFan(pool, bossX, bossY, n, 0.34, 232 * s.speed, aim, 4.6, 'needle', 'gold');
+    emitFan(pool, bossX, bossY, Math.max(3, n - 2), 0.18, 264 * s.speed, aim, 4.6, 'needle', 'white');
   }
 }
 
@@ -1409,216 +1463,318 @@ function patternDarioNonSpell2(
 }
 
 /**
- * Spell 2: Red-Team Cathedral
- * Stained-glass radial beams with warning laser telegraphs + cascading butterfly curtains
+ * Spell 2: Red-Team Cathedral (Stained-Glass Overhaul!)
+ * Multi-layer diamond refraction light lattice (`morphAt: 0.65`, `morphAngleDelta: ±0.58`,
+ * `morphSpeedMul: 1.18`), cathedral radial warning lasers, aimed crimson/gold needle lances,
+ * and escalating `< 45% HP` refracting prism rain!
  */
 function patternDarioSpell2(
   ctx: PatternContext,
   s: DifficultyPatternScale,
 ): void {
-  const { pool, bossX, bossY, playerX, playerY, t, prevT, rng } = ctx;
+  const { pool, bossX, bossY, playerX, playerY, t, prevT, hpRatio, rng } = ctx;
+  const isEscalated = hpRatio < 0.45;
 
-  // Stained-glass cathedral radial warning lasers (rotating symmetric fan)
-  const laserTick = tickCount(prevT, t, 2.05 / Math.sqrt(s.fireRate));
-  if (laserTick >= 0) {
-    const rays = s.density >= 1.45 ? 7 : 5;
-    const baseAim = Math.PI * 0.5 + Math.sin(laserTick * 0.85) * 0.35;
-    const spread = Math.PI * 1.15;
-    const start = baseAim - spread * 0.5;
-    const step = spread / Math.max(1, rays - 1);
-    for (let i = 0; i < rays; i++) {
-      emitLaserRay(
-        ctx,
-        bossX,
-        bossY,
-        start + i * step,
-        i % 2 === 0 ? 0xf43f5e : 0xffd84a,
-        12,
-        1.34,
-      );
-    }
-  }
+  // 1) Multi-layer Stained-Glass Diamond Refraction Light Lattice (pause & snap into diamond panes!)
+  const prismTick = tickCount(prevT, t, (isEscalated ? 0.36 : 0.44) / s.fireRate);
+  if (prismTick >= 0) {
+    const count = scaledCount(isEscalated ? 12 : 10, s.density, 7);
+    const baseRot = t * 0.56 + prismTick * 0.28;
+    const colorA = STAINED_GLASS_COLORS[prismTick % STAINED_GLASS_COLORS.length];
+    const colorB = STAINED_GLASS_COLORS[(prismTick + 2) % STAINED_GLASS_COLORS.length];
+    const refractFlags = BULLET_FLAG_ALIGN_VEL | BULLET_FLAG_REFRACT;
 
-  // Cascading stained-glass butterfly curtains from boss & upper nave
-  const butterflyTick = tickCount(prevT, t, 0.24 / s.fireRate);
-  if (butterflyTick >= 0) {
-    const count = scaledCount(9, s.density, 6);
-    const colors: BulletColorId[] = ['red', 'orange', 'gold', 'pink', 'purple'];
-    const col = colors[butterflyTick % colors.length];
-    const dir = butterflyTick % 2 === 0 ? 1 : -1;
+    // Clockwise refracting prism layer
     emitRing(
       pool,
       bossX,
       bossY,
       count,
-      (butterflyTick % 2 === 0 ? 136 : 108) * s.speed,
-      t * 0.96 * dir,
-      6.0,
-      'butterfly',
-      col,
-      { turnRate: 0.2 * dir },
+      144 * s.speed,
+      baseRot,
+      5.5,
+      prismTick % 2 === 0 ? 'scale' : 'butterfly',
+      colorA,
+      {
+        morphAt: 0.65,
+        morphAngleDelta: 0.58,
+        morphSpeedMul: 1.18,
+        morphTurnRate: 0.08,
+        flags: refractFlags,
+      },
     );
 
-    // Upper stained-glass rose window cascade
-    const drops = scaledCount(2, s.density, 1);
-    for (let i = 0; i < drops; i++) {
-      const rx = 38 + rng() * (PLAYFIELD_WIDTH - 76);
-      pool.spawn(
-        rx,
-        12,
-        (rng() - 0.5) * 32,
-        (98 + rng() * 52) * s.speed,
-        5.8,
-        'butterfly',
-        colors[(butterflyTick + i + 2) % colors.length],
-        { ay: 22 * s.speed, maxSpeed: 210 * s.speed },
-      );
+    // Counter-clockwise refracting prism layer (crosses Layer A into stained-glass diamonds!)
+    emitRing(
+      pool,
+      bossX,
+      bossY,
+      count,
+      118 * s.speed,
+      baseRot + Math.PI / count,
+      5.3,
+      prismTick % 2 === 0 ? 'butterfly' : 'scale',
+      colorB,
+      {
+        morphAt: 0.65,
+        morphAngleDelta: -0.58,
+        morphSpeedMul: 1.18,
+        morphTurnRate: -0.08,
+        flags: refractFlags,
+      },
+    );
+  }
+
+  // 2) Stained-Glass Cathedral Radial Warning Lasers (rose-window fan)
+  const laserTick = tickCount(prevT, t, (isEscalated ? 1.85 : 2.1) / Math.sqrt(s.fireRate));
+  if (laserTick >= 0) {
+    const rays = s.density >= 1.45 ? (isEscalated ? 8 : 7) : isEscalated ? 6 : 5;
+    const baseAim = Math.PI * 0.5 + Math.sin(laserTick * 0.85) * 0.34;
+    const spread = Math.PI * 1.18;
+    const start = baseAim - spread * 0.5;
+    const step = spread / Math.max(1, rays - 1);
+    for (let i = 0; i < rays; i++) {
+      const hex = i % 3 === 0 ? 0xf43f5e : i % 3 === 1 ? 0xffd84a : 0xb26bff;
+      emitLaserRay(ctx, bossX, bossY, start + i * step, hex, 12, 1.32);
     }
   }
 
-  // Aimed crimson seal pulse
-  const aimTick = tickCount(prevT, t, 1.3 / s.fireRate);
-  if (aimTick >= 0) {
+  // 3) Interleaved Aimed Crimson & Gold Needle Lances
+  const lanceTick = tickCount(prevT, t, (isEscalated ? 0.84 : 0.98) / s.fireRate);
+  if (lanceTick >= 0) {
     const aim = aimAngle(bossX, bossY, playerX, playerY);
+    const n = scaledCount(5, s.density, 3);
+    emitFan(pool, bossX, bossY, n, 0.44, 226 * s.speed, aim, 4.7, 'needle', 'red');
     emitFan(
       pool,
       bossX,
       bossY,
-      scaledCount(5, s.density, 3),
-      0.52,
-      196 * s.speed,
+      Math.max(3, n - 1),
+      0.38,
+      184 * s.speed,
       aim,
-      5.5,
-      'orb',
-      'white',
+      4.7,
+      'needle',
+      'gold',
     );
+  }
+
+  // 4) Escalating < 45% HP Stained-Glass Prism Rain from upper cathedral nave
+  if (isEscalated) {
+    const rainTick = tickCount(prevT, t, 0.22 / s.fireRate);
+    if (rainTick >= 0) {
+      const drops = scaledCount(3, s.density, 2);
+      for (let i = 0; i < drops; i++) {
+        const rx = 34 + rng() * (PLAYFIELD_WIDTH - 68);
+        const dirSign = (rainTick + i) % 2 === 0 ? 1 : -1;
+        const col = STAINED_GLASS_COLORS[(rainTick + i) % STAINED_GLASS_COLORS.length];
+        pool.spawnPolar(
+          rx,
+          12,
+          (106 + rng() * 42) * s.speed,
+          Math.PI * 0.5 + (rng() - 0.5) * 0.24,
+          5.6,
+          i % 2 === 0 ? 'butterfly' : 'star',
+          col,
+          {
+            morphAt: 0.65,
+            morphAngleDelta: 0.48 * dirSign,
+            morphSpeedMul: 1.18,
+            spin: i % 2 === 1 ? 2.6 : 0,
+            flags: BULLET_FLAG_ALIGN_VEL | BULLET_FLAG_REFRACT,
+          },
+        );
+      }
+    }
   }
 }
 
 /**
- * Spell 3 (FINAL LAST WORD): Constitutional Judgment — Eternal Amethyst
- * Iconic Touhou climax with 3-stage escalation as HP drops (hpRatio < 0.65 and < 0.30),
- * rotating warning lasers, weaving star/butterfly curtains, and epic speed contrast!
+ * Spell 3 (FINAL LAST WORD): Constitutional Final Judgement — Eternal Amethyst
+ * 100% DISTINCT from Stained Glass (`dario_spell_2`):
+ *  1) Sacred Judgement Light Pillars: vertical golden-amethyst corridors with fair dodge lanes
+ *  2) Twin Balanced-Scale Crossing Golden Streams from left/right levitating fulcrums
+ *  3) Central Spinning Holy Cross Starwheel crystallizing with `delay: 0.52` (4-arm -> twin 8-arm < 35% HP!)
+ *  4) Desperation Finale (`hpRatio < 0.35`): faster pillars, twin counter-rotating 8-arm holy cross wheels,
+ *     and a sweeping apex golden-amethyst starlight spray!
  */
 function patternDarioSpell3(
   ctx: PatternContext,
   s: DifficultyPatternScale,
 ): void {
-  const { pool, bossX, bossY, playerX, playerY, t, prevT, hpRatio } = ctx;
+  const { pool, bossX, bossY, playerX, playerY, t, prevT, hpRatio, rng } = ctx;
+  const isDesperation = hpRatio < 0.35;
+  const isMidLift = hpRatio < 0.68;
 
-  // 3-Stage Escalation: Stage 1 (100%..65%), Stage 2 (<65%), Stage 3 (<30% Desperation!)
-  const stage = hpRatio < 0.3 ? 3 : hpRatio < 0.65 ? 2 : 1;
-  const rateMul = stage === 3 ? 1.28 : stage === 2 ? 1.14 : 1.0;
-  const speedMul = stage === 3 ? 1.14 : stage === 2 ? 1.06 : 1.0;
+  // 1) Sacred Judgement Light Pillars (vertical warning-telegraphed golden-amethyst corridors!)
+  const pillarInterval = isDesperation ? 1.72 : isMidLift ? 2.15 : 2.48;
+  const pillarTick = tickCount(prevT, t, pillarInterval / Math.sqrt(s.fireRate));
+  if (pillarTick >= 0) {
+    const pillarCount = isDesperation || s.density >= 1.48 ? 5 : 4;
+    const margin = 58;
+    const span = PLAYFIELD_WIDTH - margin * 2;
+    const laneWidth = span / Math.max(1, pillarCount - 1);
+    const halfShift = (pillarTick % 2 === 0 ? -0.22 : 0.22) * laneWidth;
+    for (let i = 0; i < pillarCount; i++) {
+      const px = Math.max(
+        40,
+        Math.min(PLAYFIELD_WIDTH - 40, margin + i * laneWidth + halfShift),
+      );
+      const colorHex = (i + pillarTick) % 2 === 0 ? 0xffd84a : 0xb26bff;
+      ctx.emitWarningLaser?.(
+        px,
+        0,
+        px,
+        PLAYFIELD_HEIGHT,
+        colorHex,
+        isDesperation ? 14 : 12,
+        isDesperation ? 1.28 : 1.44,
+      );
+    }
+  }
 
-  // 1) Eternal Amethyst weaving star & butterfly curtains (epic fast/slow speed contrast!)
-  const curtainTick = tickCount(prevT, t, 0.22 / (s.fireRate * rateMul));
-  if (curtainTick >= 0) {
-    const petals = scaledCount(stage === 3 ? 10 : 8, s.density, 6);
-    const dir = curtainTick % 2 === 0 ? 1 : -1;
-    const base = t * (0.85 + stage * 0.14) * dir;
-    const palette: BulletColorId[] =
-      stage === 3
-        ? ['purple', 'pink', 'gold', 'cyan']
-        : stage === 2
-          ? ['purple', 'gold', 'pink', 'white']
-          : ['purple', 'gold', 'cyan', 'pink'];
-    const col = palette[curtainTick % palette.length];
+  // 2) Twin Balanced-Scale Crossing Golden Streams (left x=46 & right x=PLAYFIELD_WIDTH-46 fulcrums)
+  const scaleTick = tickCount(prevT, t, (isDesperation ? 0.19 : 0.25) / s.fireRate);
+  if (scaleTick >= 0) {
+    const balanceTilt = Math.sin(t * 1.15) * 34;
+    const leftX = 46;
+    const rightX = PLAYFIELD_WIDTH - 46;
+    const leftY = 122 + balanceTilt;
+    const rightY = 122 - balanceTilt;
+    const streamN = scaledCount(isDesperation ? 4 : 3, s.density, 2);
+    const arcSweep = Math.sin(t * 0.92) * 0.24;
+    const isGold = scaleTick % 2 === 0;
 
-    // Fast shimmering star/butterfly outer wave
-    emitRing(
+    // Left scale fulcrum pouring golden/white river rightward & downward
+    emitFan(
       pool,
-      bossX,
-      bossY,
-      petals,
-      168 * s.speed * speedMul,
-      base,
-      5.8,
-      curtainTick % 2 === 0 ? 'butterfly' : 'star',
-      col,
-      {
-        turnRate: (0.24 + stage * 0.05) * dir,
-        spin: curtainTick % 2 === 1 ? 2.8 : 0,
-      },
+      leftX,
+      leftY,
+      streamN,
+      0.42,
+      (isGold ? 156 : 132) * s.speed,
+      Math.PI * 0.24 + arcSweep,
+      5.2,
+      isGold ? 'scale' : 'rice',
+      isGold ? 'gold' : 'white',
+      { turnRate: 0.18 },
     );
 
-    // Contrasting slow luminous inner weave (creates Touhou speed-contrast lanes!)
-    if (curtainTick % 2 === 0) {
-      emitRing(
-        pool,
-        bossX,
-        bossY,
-        petals,
-        92 * s.speed,
-        -base + Math.PI / petals,
-        5.4,
-        'orb',
-        stage === 3 ? 'white' : 'purple',
-        { turnRate: -0.18 * dir },
-      );
+    // Right scale fulcrum pouring mirrored counter-arcing river leftward & downward
+    emitFan(
+      pool,
+      rightX,
+      rightY,
+      streamN,
+      0.42,
+      (isGold ? 156 : 132) * s.speed,
+      Math.PI * 0.76 - arcSweep,
+      5.2,
+      isGold ? 'scale' : 'rice',
+      isGold ? 'white' : 'gold',
+      { turnRate: -0.18 },
+    );
+  }
+
+  // 3) Central Spinning Holy Cross Starwheel (magic-circle `delay: 0.52` bloom! 4-arm -> twin 8-arm < 35% HP!)
+  const crossTick = tickCount(prevT, t, (isDesperation ? 0.94 : 1.14) / s.fireRate);
+  if (crossTick >= 0) {
+    const arms = isDesperation ? 8 : 4;
+    const armLen = scaledCount(isDesperation ? 5 : 4, s.density, 3);
+    const dir = crossTick % 2 === 0 ? 1 : -1;
+    const wheelRot = t * 0.78 * dir + crossTick * 0.39;
+
+    for (let a = 0; a < arms; a++) {
+      const armAngle = wheelRot + (a * TAU) / arms;
+      for (let k = 0; k < armLen; k++) {
+        const dist = 26 + k * 14;
+        const sx = bossX + Math.cos(armAngle) * dist;
+        const sy = bossY + Math.sin(armAngle) * dist;
+        const spd = (108 + k * 15) * s.speed;
+        const isTip = k === armLen - 1;
+        pool.spawnPolar(
+          sx,
+          sy,
+          spd,
+          armAngle + 0.14 * dir,
+          isTip ? 6.0 : 5.1,
+          isTip ? 'star' : 'orb',
+          a % 2 === 0 ? 'purple' : 'gold',
+          {
+            delay: 0.52,
+            turnRate: 0.3 * dir,
+            spin: isTip ? 3.2 : 0,
+          },
+        );
+
+        // Maltese Cross flared tip wings on the outermost crystal of each arm
+        if (isTip) {
+          const perp = armAngle + Math.PI * 0.5;
+          for (let side = -1; side <= 1; side += 2) {
+            pool.spawnPolar(
+              sx + Math.cos(perp) * 11 * side,
+              sy + Math.sin(perp) * 11 * side,
+              spd * 0.94,
+              armAngle + (0.14 * dir) + 0.08 * side,
+              4.8,
+              'rice',
+              'white',
+              { delay: 0.52, turnRate: 0.28 * dir },
+            );
+          }
+        }
+      }
+    }
+
+    // Desperation twin counter-rotating 8-arm Holy Cross wheel
+    if (isDesperation) {
+      const twinRot = -wheelRot + Math.PI / arms;
+      for (let a = 0; a < arms; a++) {
+        const armAngle = twinRot + (a * TAU) / arms;
+        for (let k = 0; k < Math.max(3, armLen - 1); k++) {
+          const dist = 32 + k * 15;
+          pool.spawnPolar(
+            bossX + Math.cos(armAngle) * dist,
+            bossY + Math.sin(armAngle) * dist,
+            (116 + k * 16) * s.speed,
+            armAngle - 0.16 * dir,
+            5.0,
+            k === 0 ? 'ring' : 'star',
+            a % 2 === 0 ? 'white' : 'pink',
+            {
+              delay: 0.58,
+              turnRate: -0.32 * dir,
+              spin: 2.6,
+            },
+          );
+        }
+      }
     }
   }
 
-  // 2) Rotating Eternal Amethyst warning lasers (intensifying across all 3 HP stages)
-  const laserInterval = stage === 3 ? 1.68 : stage === 2 ? 1.98 : 2.35;
-  const laserTick = tickCount(prevT, t, laserInterval / Math.sqrt(s.fireRate));
-  if (laserTick >= 0) {
-    const arms = stage === 3 ? 6 : stage === 2 ? 5 : 4;
-    const rotBase = t * 0.55 + laserTick * 0.38;
-    for (let i = 0; i < arms; i++) {
-      const ang = rotBase + (i * TAU) / arms;
-      emitLaserRay(
-        ctx,
-        bossX,
-        bossY,
-        ang,
-        i % 2 === 0 ? 0xb26bff : 0xffd84a,
-        stage === 3 ? 12 : 10,
-        stage === 3 ? 1.26 : 1.38,
-      );
-    }
-  }
-
-  // 3) Stage 2+ (< 65% HP): Bouncing sanctuary wall curtains
-  if (stage >= 2) {
-    const bounceTick = tickCount(prevT, t, 0.96 / s.fireRate);
-    if (bounceTick >= 0) {
-      const n = scaledCount(10, s.density, 6);
-      const aim = aimAngle(bossX, bossY, playerX, playerY);
-      emitRing(
-        pool,
-        bossX,
-        bossY,
-        n,
-        152 * s.speed,
-        aim + Math.PI / n,
-        5.8,
-        'scale',
-        bounceTick % 2 === 0 ? 'pink' : 'cyan',
-        { flags: BULLET_FLAG_ALIGN_VEL | BULLET_FLAG_BOUNCE_SIDE | BULLET_FLAG_BOUNCE_TOP },
-      );
-    }
-  }
-
-  // 4) Stage 3 (< 30% HP Desperation Climax): Majestic golden halo rings + aimed diamond needles
-  if (stage === 3) {
-    const haloTick = tickCount(prevT, t, 1.18 / s.fireRate);
-    if (haloTick >= 0) {
-      const n = scaledCount(16, s.density, 10);
-      emitRing(pool, bossX, bossY, n, 118 * s.speed, t * 0.6, 6.8, 'ring', 'gold');
-      const aim = aimAngle(bossX, bossY, playerX, playerY);
-      emitFan(
-        pool,
-        bossX,
-        bossY,
-        scaledCount(5, s.density, 3),
-        0.48,
-        228 * s.speed,
-        aim,
-        4.8,
-        'needle',
-        'white',
-      );
+  // 4) Desperation Finale (< 35% HP): Sweeping Apex Golden-Amethyst Starlight Spray
+  if (isDesperation) {
+    const sprayTick = tickCount(prevT, t, 0.088 / s.fireRate);
+    if (sprayTick >= 0) {
+      const aim = aimAngle(bossX, bossY - 12, playerX, playerY);
+      const sweep = aim + Math.sin(t * 1.92) * 0.62;
+      const bursts = scaledCount(2, s.density, 2);
+      for (let i = 0; i < bursts; i++) {
+        const ang = sweep + (rng() - 0.5) * 0.3;
+        const spd = (145 + rng() * 115) * s.speed;
+        const shape: BulletShapeId = i % 2 === 0 ? 'star' : 'orb';
+        const color = DARIO_SPRAY_COLORS[Math.floor(rng() * DARIO_SPRAY_COLORS.length)];
+        pool.spawnPolar(
+          bossX + (rng() - 0.5) * 16,
+          bossY - 12,
+          spd,
+          ang,
+          4.7 + rng() * 2.1,
+          shape,
+          color,
+          shape === 'star' ? { spin: 3.4 } : undefined,
+        );
+      }
     }
   }
 }
