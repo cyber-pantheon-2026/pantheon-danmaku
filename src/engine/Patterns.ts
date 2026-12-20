@@ -520,8 +520,11 @@ function patternJensenSpell1(
 }
 
 /**
- * Non-Spell 2: Directional Random Spray Jet (Utsuho / Junko high-pressure stream)
- * Player-tracking sweeping emerald/gold CUDA spray jet with randomized speed, shape & size
+ * Non-Spell 2: Rhythmic Wave-Burst Directional Spray Jet (Utsuho / Junko style!)
+ * Learnable 2.15s rhythm:
+ *   0.00..0.45s Telegraph charge (crystallizing directional warning arc)
+ *   0.45..1.30s High-density alternating-sweep CUDA spray wave
+ *   1.30..2.15s Clean recovery/weave window before next wave!
  */
 function patternJensenNonSpell2(
   ctx: PatternContext,
@@ -529,33 +532,64 @@ function patternJensenNonSpell2(
 ): void {
   const { pool, bossX, bossY, playerX, playerY, t, prevT, rng } = ctx;
 
-  // High-pressure directional random spray jet tracking & sweeping across player
-  const jetTick = tickCount(prevT, t, 0.068 / s.fireRate);
-  if (jetTick >= 0) {
-    const aim = aimAngle(bossX, bossY, playerX, playerY);
-    const sweepCenter = aim + Math.sin(t * 2.05) * 0.28;
-    const burstCount = scaledCount(3, s.density, 2);
-    for (let i = 0; i < burstCount; i++) {
-      const ang = sweepCenter + (rng() - 0.5) * 0.34;
-      const spd = (135 + rng() * 160) * s.speed;
-      const shape = SPRAY_SHAPES[Math.floor(rng() * SPRAY_SHAPES.length)];
-      const color = JENSEN_SPRAY_COLORS[Math.floor(rng() * JENSEN_SPRAY_COLORS.length)];
-      const rad = 4.6 + rng() * 3.2;
+  const cycleLen = 2.15;
+  const chargeEnd = 0.45;
+  const burstEnd = 1.30;
+  const waveIdx = Math.floor(t / cycleLen);
+  const prevWaveIdx = Math.floor(prevT / cycleLen);
+  const localT = t - waveIdx * cycleLen;
+  const aim = aimAngle(bossX, bossY, playerX, playerY);
+  const sweepDir = waveIdx % 2 === 0 ? 1 : -1;
+
+  // 1) Telegraph charge at start of each wave (~0.45s visible wind-up!)
+  if (waveIdx > prevWaveIdx || (prevT <= 0 && t > 0)) {
+    const warnN = scaledCount(5, s.density, 3);
+    const startAng = aim - sweepDir * 0.28;
+    for (let i = 0; i < warnN; i++) {
+      const frac = warnN <= 1 ? 0 : (i / (warnN - 1)) - 0.5;
+      const a = startAng + frac * 0.42;
       pool.spawnPolar(
-        bossX + (rng() - 0.5) * 14,
-        bossY + (rng() - 0.5) * 14,
-        spd,
-        ang,
-        rad,
-        shape,
-        color,
-        shape === 'star' ? { spin: 3.1 } : undefined,
+        bossX + Math.cos(a) * 34,
+        bossY + Math.sin(a) * 34,
+        175 * s.speed,
+        a,
+        5.6,
+        'ring',
+        'gold',
+        { delay: 0.42 },
       );
     }
   }
 
-  // Rhythmic expanding emerald/cyan anchor rings framing the jet
-  const ringTick = tickCount(prevT, t, 0.76 / s.fireRate);
+  // 2) Active High-Density Spray Burst Wave (~0.85s) with rhythmic alternating sweep
+  if (localT >= chargeEnd && localT < burstEnd) {
+    const jetTick = tickCount(prevT, t, 0.056 / s.fireRate);
+    if (jetTick >= 0) {
+      const burstProgress = (localT - chargeEnd) / (burstEnd - chargeEnd); // 0..1
+      const sweepCenter = aim + sweepDir * (-0.3 + burstProgress * 0.6);
+      const burstCount = scaledCount(4, s.density, 2);
+      for (let i = 0; i < burstCount; i++) {
+        const ang = sweepCenter + (rng() - 0.5) * 0.28;
+        const spd = (140 + rng() * 155) * s.speed;
+        const shape = SPRAY_SHAPES[Math.floor(rng() * SPRAY_SHAPES.length)];
+        const color = JENSEN_SPRAY_COLORS[Math.floor(rng() * JENSEN_SPRAY_COLORS.length)];
+        const rad = 4.6 + rng() * 3.0;
+        pool.spawnPolar(
+          bossX + (rng() - 0.5) * 14,
+          bossY + (rng() - 0.5) * 14,
+          spd,
+          ang,
+          rad,
+          shape,
+          color,
+          shape === 'star' ? { spin: 3.1 } : undefined,
+        );
+      }
+    }
+  }
+
+  // 3) Rhythmic expanding emerald/cyan anchor rings marking the recovery beat
+  const ringTick = tickCount(prevT, t, 1.075 / s.fireRate);
   if (ringTick >= 0) {
     const count = scaledCount(12, s.density, 8);
     const isEven = ringTick % 2 === 0;
@@ -564,7 +598,7 @@ function patternJensenNonSpell2(
       bossX,
       bossY,
       count,
-      (isEven ? 142 : 114) * s.speed,
+      (isEven ? 138 : 112) * s.speed,
       t * 0.72 + (isEven ? 0 : Math.PI / count),
       5.2,
       isEven ? 'ring' : 'rice',
@@ -894,8 +928,10 @@ function patternElonNonSpell1(
 
 /**
  * Spell 1: Raptor Orbital Barrage
- * Directional Random Spray Jet (Utsuho / Junko style): pressurized sweeping Raptor exhaust jet
- * with randomized velocity (`135..295 * s.speed`), shape, and radius (`4.6..7.8`) + side launchpad fans!
+ * Rhythmic Wave-Burst Raptor Thruster Spray Jet:
+ *   0.00..0.45s Ignition telegraph arc (gold/orange crystallizing charge!)
+ *   0.45..1.30s High-density sweeping Raptor thruster spray wave (alternating sweep direction)
+ *   1.30..2.15s Clear recovery gap so players can read the cadence and weave cleanly!
  */
 function patternElonSpell1(
   ctx: PatternContext,
@@ -903,44 +939,75 @@ function patternElonSpell1(
 ): void {
   const { pool, bossX, bossY, playerX, playerY, t, prevT, rng } = ctx;
 
-  // High-pressure sweeping Raptor Thruster Random Spray Jet
-  const jetTick = tickCount(prevT, t, 0.062 / s.fireRate);
-  if (jetTick >= 0) {
-    const aim = aimAngle(bossX, bossY, playerX, playerY);
-    const sweepCenter = aim + Math.sin(t * 1.68) * 0.36;
-    const sparks = scaledCount(3, s.density, 2);
-    for (let i = 0; i < sparks; i++) {
-      const ang = sweepCenter + (rng() - 0.5) * 0.38;
-      const spd = (135 + rng() * 160) * s.speed;
-      const shape = SPRAY_SHAPES[Math.floor(rng() * SPRAY_SHAPES.length)];
-      const color = ELON_SPRAY_COLORS[Math.floor(rng() * ELON_SPRAY_COLORS.length)];
-      const rad = 4.6 + rng() * 3.2;
+  const cycleLen = 2.15;
+  const chargeEnd = 0.45;
+  const burstEnd = 1.30;
+  const waveIdx = Math.floor(t / cycleLen);
+  const prevWaveIdx = Math.floor(prevT / cycleLen);
+  const localT = t - waveIdx * cycleLen;
+  const aim = aimAngle(bossX, bossY, playerX, playerY);
+  const sweepDir = waveIdx % 2 === 0 ? 1 : -1;
+
+  // 1) Ignition Telegraph Charge (~0.45s wind-up before Raptor jet ignites!)
+  if (waveIdx > prevWaveIdx || (prevT <= 0 && t > 0)) {
+    const startAng = aim - sweepDir * 0.34;
+    const warnN = scaledCount(6, s.density, 4);
+    for (let i = 0; i < warnN; i++) {
+      const frac = warnN <= 1 ? 0 : (i / (warnN - 1)) - 0.5;
+      const a = startAng + frac * 0.48;
       pool.spawnPolar(
-        bossX + (rng() - 0.5) * 20,
-        bossY + (rng() - 0.5) * 14,
-        spd,
-        ang,
-        rad,
-        shape,
-        color,
-        shape === 'star' ? { spin: 3.6 } : undefined,
+        bossX + Math.cos(a) * 38,
+        bossY + Math.sin(a) * 38,
+        188 * s.speed,
+        a,
+        6.0,
+        'star',
+        'gold',
+        { delay: 0.44, spin: 3.8 },
       );
     }
   }
 
-  // Side-sweeping thruster fans from left & right launchpad towers
-  const sweepTick = tickCount(prevT, t, 0.72 / s.fireRate);
+  // 2) Active High-Density Raptor Thruster Spray Wave (~0.85s) -> followed by 0.85s clean gap!
+  if (localT >= chargeEnd && localT < burstEnd) {
+    const jetTick = tickCount(prevT, t, 0.052 / s.fireRate);
+    if (jetTick >= 0) {
+      const burstProgress = (localT - chargeEnd) / (burstEnd - chargeEnd);
+      const sweepCenter = aim + sweepDir * (-0.38 + burstProgress * 0.76);
+      const sparks = scaledCount(4, s.density, 2);
+      for (let i = 0; i < sparks; i++) {
+        const ang = sweepCenter + (rng() - 0.5) * 0.32;
+        const spd = (140 + rng() * 158) * s.speed;
+        const shape = SPRAY_SHAPES[Math.floor(rng() * SPRAY_SHAPES.length)];
+        const color = ELON_SPRAY_COLORS[Math.floor(rng() * ELON_SPRAY_COLORS.length)];
+        const rad = 4.6 + rng() * 3.1;
+        pool.spawnPolar(
+          bossX + (rng() - 0.5) * 18,
+          bossY + (rng() - 0.5) * 14,
+          spd,
+          ang,
+          rad,
+          shape,
+          color,
+          shape === 'star' ? { spin: 3.6 } : undefined,
+        );
+      }
+    }
+  }
+
+  // Side-sweeping thruster fans from left & right launchpad towers (timed cleanly during gaps)
+  const sweepTick = tickCount(prevT, t, 0.96 / s.fireRate);
   if (sweepTick >= 0) {
-    const sweep = Math.sin(t * 1.45) * 0.38;
+    const sweep = Math.sin(t * 1.45) * 0.36;
     const fanN = scaledCount(4, s.density, 3);
-    emitFan(pool, 26, 130, fanN, 0.48, 168 * s.speed, Math.PI * 0.28 + sweep, 5.2, 'kunai', 'red');
+    emitFan(pool, 26, 130, fanN, 0.48, 166 * s.speed, Math.PI * 0.28 + sweep, 5.2, 'kunai', 'red');
     emitFan(
       pool,
       PLAYFIELD_WIDTH - 26,
       130,
       fanN,
       0.48,
-      168 * s.speed,
+      166 * s.speed,
       Math.PI * 0.72 - sweep,
       5.2,
       'kunai',
@@ -949,14 +1016,14 @@ function patternElonSpell1(
   }
 
   // Orbital shock ring
-  const shockTick = tickCount(prevT, t, 1.6 / s.fireRate);
+  const shockTick = tickCount(prevT, t, 1.8 / s.fireRate);
   if (shockTick >= 0) {
     emitRing(
       pool,
       bossX,
       bossY,
       scaledCount(14, s.density, 8),
-      148 * s.speed,
+      146 * s.speed,
       t * 0.6,
       6.4,
       'orb',
@@ -1752,28 +1819,36 @@ function patternDarioSpell3(
     }
   }
 
-  // 4) Desperation Finale (< 35% HP): Sweeping Apex Golden-Amethyst Starlight Spray
+  // 4) Desperation Finale (< 35% HP): Rhythmic Wave-Burst Golden-Amethyst Starlight Spray
+  //    (0.45s telegraph -> 0.85s sweeping starlight burst -> 0.85s clean gap!)
   if (isDesperation) {
-    const sprayTick = tickCount(prevT, t, 0.088 / s.fireRate);
-    if (sprayTick >= 0) {
-      const aim = aimAngle(bossX, bossY - 12, playerX, playerY);
-      const sweep = aim + Math.sin(t * 1.92) * 0.62;
-      const bursts = scaledCount(2, s.density, 2);
-      for (let i = 0; i < bursts; i++) {
-        const ang = sweep + (rng() - 0.5) * 0.3;
-        const spd = (145 + rng() * 115) * s.speed;
-        const shape: BulletShapeId = i % 2 === 0 ? 'star' : 'orb';
-        const color = DARIO_SPRAY_COLORS[Math.floor(rng() * DARIO_SPRAY_COLORS.length)];
-        pool.spawnPolar(
-          bossX + (rng() - 0.5) * 16,
-          bossY - 12,
-          spd,
-          ang,
-          4.7 + rng() * 2.1,
-          shape,
-          color,
-          shape === 'star' ? { spin: 3.4 } : undefined,
-        );
+    const cycleLen = 2.15;
+    const waveIdx = Math.floor(t / cycleLen);
+    const localT = t - waveIdx * cycleLen;
+    if (localT >= 0.45 && localT < 1.30) {
+      const sprayTick = tickCount(prevT, t, 0.068 / s.fireRate);
+      if (sprayTick >= 0) {
+        const aim = aimAngle(bossX, bossY - 12, playerX, playerY);
+        const dir = waveIdx % 2 === 0 ? 1 : -1;
+        const p = (localT - 0.45) / 0.85;
+        const sweep = aim + dir * (-0.42 + p * 0.84);
+        const bursts = scaledCount(3, s.density, 2);
+        for (let i = 0; i < bursts; i++) {
+          const ang = sweep + (rng() - 0.5) * 0.26;
+          const spd = (145 + rng() * 115) * s.speed;
+          const shape: BulletShapeId = i % 2 === 0 ? 'star' : 'orb';
+          const color = DARIO_SPRAY_COLORS[Math.floor(rng() * DARIO_SPRAY_COLORS.length)];
+          pool.spawnPolar(
+            bossX + (rng() - 0.5) * 16,
+            bossY - 12,
+            spd,
+            ang,
+            4.7 + rng() * 2.1,
+            shape,
+            color,
+            shape === 'star' ? { spin: 3.4 } : undefined,
+          );
+        }
       }
     }
   }

@@ -1538,8 +1538,34 @@ export class DanmakuEngine {
   private spawnWave(wave: StageWaveDef): void {
     const colorHex = BULLET_COLOR_HEX[COLOR_TO_INDEX[wave.bulletColor]] ?? 0x38bdf8;
     const n = Math.max(1, wave.count);
-    const diff = DIFFICULTIES[this.difficulty];
-    const scaledHp = Math.round(wave.hp * (0.85 + diff.bossHpMul * 0.25));
+    // Scale stage minion & midboss durability by Difficulty (Hard ×1.38 / Lunatic ×1.75) + Stage (Stage 3–5 ramp!)
+    const diffMinionHpMul =
+      this.difficulty === 'easy'
+        ? 0.85
+        : this.difficulty === 'normal'
+          ? 1.08
+          : this.difficulty === 'hard'
+            ? 1.38
+            : 1.75;
+    const stageHpMul =
+      this.stage.index === 1
+        ? 1.0
+        : this.stage.index === 2
+          ? 1.08
+          : this.stage.index === 3
+            ? 1.2
+            : this.stage.index === 4
+              ? 1.32
+              : 1.46;
+    const midbossBonus =
+      wave.enemyKind === 'midboss'
+        ? this.difficulty === 'lunatic'
+          ? 1.2
+          : this.difficulty === 'hard'
+            ? 1.12
+            : 1.0
+        : 1.0;
+    const scaledHp = Math.round(wave.hp * diffMinionHpMul * stageHpMul * midbossBonus);
 
     for (let i = 0; i < n; i++) {
       let x = PLAYFIELD_WIDTH * 0.5;
