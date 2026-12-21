@@ -20,9 +20,16 @@ import { SpellCutIn } from './SpellCutIn';
 
 const CABINET_W = 1120;
 const CABINET_H = 704;
+const MOBILE_BREAKPOINT_PX = 900;
 
 function formatArcadeScore(val: number): string {
   return String(Math.max(0, Math.floor(val))).padStart(9, '0');
+}
+
+function formatCompactPower(powerInt: number): string {
+  const clamped = Math.max(0, Math.min(400, Math.floor(powerInt)));
+  if (clamped >= 400) return 'MAX';
+  return (clamped / 100).toFixed(2);
 }
 
 function createInitialHud(
@@ -103,7 +110,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 }) => {
   const { pick } = useI18n();
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
+  const playfieldSlotRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<DanmakuEngine | null>(null);
+  const lastBombPointerMsRef = useRef<number>(0);
   const onRecordRunRef = useRef(onRecordRun);
   onRecordRunRef.current = onRecordRun;
   const onStageProgressRef = useRef(onStageProgress);
@@ -114,6 +123,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   );
   const [capturedCount, setCapturedCount] = useState<number>(0);
   const [replaySaved, setReplaySaved] = useState<boolean>(false);
+  const [focusLocked, setFocusLocked] = useState<boolean>(false);
+  const [isMobileLayout, setIsMobileLayout] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? window.innerWidth <= MOBILE_BREAKPOINT_PX
+      : false,
+  );
   const [scale, setScale] = useState<number>(1);
 
   const showPerf = useMemo(() => {
@@ -121,12 +136,18 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     return new URLSearchParams(window.location.search).get('perf') === '1';
   }, []);
 
-  // Responsive cabinet scaling so 600×680 playfield + 488×688 side HUD
-  // fit comfortably inside 1280×720, 1440×900, and compact viewports without clipping.
+  // Desktop (>900px): exact 1120×704 cabinet scaling (100% unchanged).
+  // Mobile (<=900px): flex portrait STG layout filling 100dvh with zero clipping.
   useEffect(() => {
     const computeScale = () => {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
+      if (vw <= MOBILE_BREAKPOINT_PX) {
+        setIsMobileLayout(true);
+        setScale(1);
+        return;
+      }
+      setIsMobileLayout(false);
       const sx = (vw - 16) / CABINET_W;
       const sy = (vh - 16) / CABINET_H;
       const next = Math.max(0.45, Math.min(1.18, sx, sy));
@@ -144,6 +165,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
     const engine = new DanmakuEngine({
       container: host,
+      touchSurface: playfieldSlotRef.current ?? host,
       characterId: character.id,
       shotType,
       difficulty,
@@ -209,6 +231,33 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     onUpdateSettings({ muted: nextMuted });
   }, [onUpdateSettings, settings.muted]);
 
+  const handleTriggerBombPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      lastBombPointerMsRef.current = performance.now();
+      danmakuAudio.unlock();
+      engineRef.current?.triggerBomb();
+    },
+    [],
+  );
+
+  const handleTriggerBombClick = useCallback(() => {
+    // Guard against duplicate trigger right after onPointerDown
+    if (performance.now() - lastBombPointerMsRef.current < 400) return;
+    danmakuAudio.unlock();
+    engineRef.current?.triggerBomb();
+  }, []);
+
+  const handleToggleFocus = useCallback(() => {
+    danmakuAudio.unlock();
+    danmakuAudio.playUiClick();
+    const next = engineRef.current?.toggleManualFocus();
+    if (typeof next === 'boolean') {
+      setFocusLocked(next);
+    }
+  }, []);
+
   const handleAdvanceDialogue = useCallback(() => {
     danmakuAudio.unlock();
     engineRef.current?.advanceDialogue();
@@ -258,14 +307,100 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       ? Math.max(0, Math.min(100, (boss.hp / boss.maxHp) * 100))
       : 0;
 
+  const isInfiniteLives = mode === 'practice' || hud.lives >= 90;
+  const hackPct = hud.hackBarrierActive
+    ? 100
+    : Math.min(100, Math.max(0, Math.round(hud.hackCharge)));
+  const canUseBomb =
+    mode !== 'replay' &&
+    hud.status === 'playing' &&
+    !hud.paused &&
+    !hud.dialogue &&
+    hud.bombs > 0;
+
   return (
     <div className="dk-arcade-viewport">
       <div
         className="dk-cabinet-stage"
-        style={{ transform: `scale(${scale})` }}
+        style={isMobileLayout ? undefined : { transform: `scale(${scale})` }}
       >
-        {/* Left/Center: 600×680 Playfield Frame */}
-        <div className="dk-playfield-frame">
+        {/* Mobile-Only Compact Top Status Strip (hidden on desktop >900px) */}
+        <header className="dk-mobile-top-hud" aria-label="Mobile Status HUD">
+          <div className="dk-mobile-top-hud__row1">
+            <div className="dk-mobile-top-hud__stage">
+              <span className="dk-mobile-stage-badge dk-tabular">
+                ST {hud.stageIndex}/5
+              </span>
+              <span
+                className={`dk-diff-pill dk-diff-pill--${hud.difficulty} dk-diff-pill--sm`}
+              >
+                {hud.difficulty.toUpperCase()}
+              </span>
+              {mode === 'practice' && (
+                <span className="dk-mode-pill dk-mode-pill--practice dk-mobile-mode-tag">
+                  ∞
+                </span>
+              )}
+              {mode === 'replay' && (
+                <span className="dk-mode-pill dk-mode-pill--replay dk-mobile-mode-tag">
+                  ▶
+                </span>
+              )}
+            </div>
+
+            <div className="dk-mobile-top-hud__score">
+              <span className="dk-mobile-stat-lbl">SCORE</span>
+              <span className="dk-mobile-score-val dk-tabular">
+                {formatArcadeScore(hud.score)}
+              </span>
+            </div>
+          </div>
+
+          <div className="dk-mobile-top-hud__row2">
+            <div className="dk-mobile-pill dk-mobile-pill--life">
+              <span className="dk-mobile-pill__icon" aria-hidden="true">
+                ★
+              </span>
+              <span className="dk-tabular">
+                {isInfiniteLives ? '∞' : `×${hud.lives}`}
+              </span>
+            </div>
+
+            <div className="dk-mobile-pill dk-mobile-pill--bomb">
+              <span className="dk-mobile-pill__icon" aria-hidden="true">
+                ✦
+              </span>
+              <span className="dk-tabular">×{hud.bombs}</span>
+            </div>
+
+            <div className="dk-mobile-pill dk-mobile-pill--power">
+              <span className="dk-mobile-pill__key">PWR</span>
+              <span className="dk-tabular">{formatCompactPower(hud.power)}</span>
+            </div>
+
+            <div
+              className={`dk-mobile-pill dk-mobile-pill--hack ${
+                hud.hackBarrierActive ? 'dk-mobile-pill--armed' : ''
+              }`}
+            >
+              <span className="dk-mobile-pill__icon" aria-hidden="true">
+                ⚡
+              </span>
+              <span className="dk-tabular">
+                {hud.hackBarrierActive ? 'ARMED' : `${hackPct}%`}
+              </span>
+            </div>
+
+            <div className="dk-mobile-pill dk-mobile-pill--graze">
+              <span className="dk-mobile-pill__key">GRZ</span>
+              <span className="dk-tabular">{hud.graze}</span>
+            </div>
+          </div>
+        </header>
+
+        {/* Left/Center: 600×680 Playfield Frame (display:contents wrapper on desktop) */}
+        <div ref={playfieldSlotRef} className="dk-playfield-slot">
+          <div className="dk-playfield-frame">
           <div className="dk-playfield-inner">
             <div ref={canvasHostRef} className="dk-canvas-host" />
 
@@ -507,6 +642,98 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               />
             )}
           </div>
+        </div>
+        </div>
+
+        {/* Mobile-Only Bottom Thumb-Friendly Touch Control Strip (hidden on desktop >900px) */}
+        <div className="dk-mobile-controls" role="group" aria-label="Touch Controls">
+          <button
+            type="button"
+            className={`dk-touch-btn dk-touch-btn--bomb ${
+              canUseBomb ? 'dk-touch-btn--bomb-ready' : ''
+            }`}
+            disabled={!canUseBomb}
+            onPointerDown={handleTriggerBombPointerDown}
+            onClick={handleTriggerBombClick}
+            aria-label={pick({
+              'zh-TW': '施放符卡炸彈',
+              en: 'Trigger Spell Bomb',
+              ja: 'ボム発動',
+            })}
+          >
+            <span className="dk-touch-btn__icon" aria-hidden="true">
+              💣
+            </span>
+            <span className="dk-touch-btn__text">
+              <span className="dk-touch-btn__label">
+                {pick({ 'zh-TW': '符卡', en: 'BOMB', ja: 'ボム' })}
+              </span>
+              <span className="dk-touch-btn__sub dk-tabular">×{hud.bombs}</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className={`dk-touch-btn dk-touch-btn--focus ${
+              focusLocked || hud.focused ? 'dk-touch-btn--active' : ''
+            }`}
+            disabled={mode === 'replay'}
+            aria-pressed={focusLocked || hud.focused}
+            onClick={handleToggleFocus}
+          >
+            <span className="dk-touch-btn__icon" aria-hidden="true">
+              🐢
+            </span>
+            <span className="dk-touch-btn__text">
+              <span className="dk-touch-btn__label">
+                {pick({ 'zh-TW': '低速', en: 'FOCUS', ja: '低速' })}
+              </span>
+              <span className="dk-touch-btn__sub">
+                {focusLocked || hud.focused ? 'ON' : 'OFF'}
+              </span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className={`dk-touch-btn dk-touch-btn--autofire ${
+              settings.autoFire ? 'dk-touch-btn--on' : ''
+            }`}
+            aria-pressed={settings.autoFire}
+            onClick={handleToggleAutoFire}
+          >
+            <span className="dk-touch-btn__icon" aria-hidden="true">
+              ✦
+            </span>
+            <span className="dk-touch-btn__text">
+              <span className="dk-touch-btn__label">
+                {pick({ 'zh-TW': '連射', en: 'AUTO', ja: '連射' })}
+              </span>
+              <span className="dk-touch-btn__sub">
+                {settings.autoFire ? 'ON' : 'OFF'}
+              </span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="dk-touch-btn dk-touch-btn--pause"
+            onClick={handleTogglePause}
+            aria-label={
+              hud.paused
+                ? pick({ 'zh-TW': '繼續', en: 'Resume', ja: '再開' })
+                : pick({ 'zh-TW': '暫停', en: 'Pause', ja: '一時停止' })
+            }
+          >
+            <span className="dk-touch-btn__icon" aria-hidden="true">
+              {hud.paused ? '▶' : '⏸'}
+            </span>
+            <span className="dk-touch-btn__label">
+              {hud.paused
+                ? pick({ 'zh-TW': '繼續', en: 'PLAY', ja: '再開' })
+                : pick({ 'zh-TW': '暫停', en: 'PAUSE', ja: '停止' })}
+            </span>
+          </button>
         </div>
 
         {/* Right: Ornate Arcade Side Panel */}

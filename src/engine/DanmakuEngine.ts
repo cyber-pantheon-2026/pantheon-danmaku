@@ -146,6 +146,7 @@ export interface DanmakuRunEndResult {
 
 export interface DanmakuEngineOptions {
   container: HTMLElement;
+  touchSurface?: HTMLElement | null;
   characterId: PlayableGirlId;
   shotType: ShotTypeId;
   difficulty: DifficultyId;
@@ -359,6 +360,7 @@ export class DanmakuEngine {
   // Player state
   private playerX = PLAYFIELD_WIDTH * 0.5;
   private playerY = PLAYFIELD_HEIGHT - 110;
+  private prevStepPlayerX = PLAYFIELD_WIDTH * 0.5;
   private playerVx = 0;
   private playerAlive = true;
   private lives = 3;
@@ -406,6 +408,7 @@ export class DanmakuEngine {
 
   // Input state
   private keys = new Set<string>();
+  private manualFocus = false;
   private pointerActive = false;
   private pointerId: number | null = null;
   private lastPointerX = 0;
@@ -507,6 +510,25 @@ export class DanmakuEngine {
     this.playerBulletAlpha = Math.max(0.15, Math.min(1, alpha));
   }
 
+  public setManualFocus(enabled: boolean): void {
+    if (this.mode === 'replay') return;
+    const next = Boolean(enabled);
+    if (this.manualFocus === next) return;
+    this.manualFocus = next;
+    this.emitHudNow();
+  }
+
+  public toggleManualFocus(): boolean {
+    if (this.mode === 'replay') return false;
+    this.manualFocus = !this.manualFocus;
+    this.emitHudNow();
+    return this.manualFocus;
+  }
+
+  public isManualFocus(): boolean {
+    return this.manualFocus;
+  }
+
   public getCapturedSpells(): string[] {
     return Array.from(this.capturedSpells);
   }
@@ -564,6 +586,7 @@ export class DanmakuEngine {
     this.playerAlive = true;
     this.playerX = PLAYFIELD_WIDTH * 0.5;
     this.playerY = PLAYFIELD_HEIGHT - 110;
+    this.prevStepPlayerX = this.playerX;
     this.invulnSec = 3.0;
     this.deathbombSec = 0;
     this.hitstopSec = 0;
@@ -1047,7 +1070,11 @@ export class DanmakuEngine {
     ) {
       mask |= INPUT_SHOOT;
     }
-    if (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) {
+    if (
+      this.keys.has('ShiftLeft') ||
+      this.keys.has('ShiftRight') ||
+      this.manualFocus
+    ) {
       mask |= INPUT_FOCUS;
     }
     if (this.pendingBombPulse) mask |= INPUT_BOMB;
@@ -1224,6 +1251,7 @@ export class DanmakuEngine {
     }
     return (
       (this.activeInputMask & INPUT_FOCUS) !== 0 ||
+      this.manualFocus ||
       this.keys.has('ShiftLeft') ||
       this.keys.has('ShiftRight')
     );
@@ -1232,10 +1260,11 @@ export class DanmakuEngine {
   private stepPlayerMovement(dt: number): void {
     if (!this.playerAlive) {
       this.playerVx = 0;
+      this.prevStepPlayerX = this.playerX;
       return;
     }
 
-    const prevX = this.playerX;
+    const prevX = this.prevStepPlayerX;
     let dx = 0;
     let dy = 0;
     if (this.activeInputMask & INPUT_LEFT) dx -= 1;
@@ -1257,6 +1286,7 @@ export class DanmakuEngine {
     this.playerY = Math.max(24, Math.min(PLAYFIELD_HEIGHT - 24, this.playerY));
     const instVx = dt > 0 ? (this.playerX - prevX) / dt : 0;
     this.playerVx = this.playerVx * 0.72 + instVx * 0.28;
+    this.prevStepPlayerX = this.playerX;
   }
 
   private getOptionPositions(): Array<{ x: number; y: number }> {
@@ -3082,17 +3112,27 @@ export class DanmakuEngine {
     this.pointerId = null;
   };
 
+  private getPointerTargetEl(): HTMLElement {
+    return this.options.touchSurface ?? this.options.container;
+  }
+
   private handlePointerDown = (e: PointerEvent): void => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, .dk-dialogue-layer')) return;
+
     danmakuAudio.unlock();
     if (this.mode === 'replay') return;
     if (this.paused || this.status !== 'playing') return;
+    // Ignore secondary fingers on playfield so primary movement thumb never jumps
+    if (this.pointerActive && this.pointerId !== null) return;
+
     this.pointerActive = true;
     this.pointerId = e.pointerId;
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
     this.pointerMovedDist = 0;
     try {
-      this.options.container.setPointerCapture(e.pointerId);
+      this.getPointerTargetEl().setPointerCapture(e.pointerId);
     } catch {
       // ignore if capture unsupported
     }
@@ -3107,8 +3147,16 @@ export class DanmakuEngine {
     const scaleX = rect.width > 0 ? PLAYFIELD_WIDTH / rect.width : 1;
     const scaleY = rect.height > 0 ? PLAYFIELD_HEIGHT / rect.height : 1;
 
-    const dx = (e.clientX - this.lastPointerX) * scaleX;
-    const dy = (e.clientY - this.lastPointerY) * scaleY;
+    // Silky relative drag: damped precision when Focus slow-mode is active,
+    // nimble 1.08x feel for touch so thumbs never cramp or cover the ship hitbox.
+    const gain = this.isFocused()
+      ? 0.55
+      : e.pointerType === 'touch'
+        ? 1.08
+        : 1.0;
+
+    const dx = (e.clientX - this.lastPointerX) * scaleX * gain;
+    const dy = (e.clientY - this.lastPointerY) * scaleY * gain;
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
     this.pointerMovedDist += Math.hypot(dx, dy);
@@ -3120,9 +3168,14 @@ export class DanmakuEngine {
   private handlePointerUp = (e: PointerEvent): void => {
     if (this.mode === 'replay') return;
     if (this.pointerId !== e.pointerId) return;
-    const wasTap = this.pointerMovedDist < 10;
+    const wasTap = this.pointerMovedDist < 12;
     this.pointerActive = false;
     this.pointerId = null;
+    try {
+      this.getPointerTargetEl().releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
     if (wasTap && this.dialogueMode !== 'none') {
       this.advanceDialogue();
     }
@@ -3132,7 +3185,7 @@ export class DanmakuEngine {
     window.addEventListener('keydown', this.handleKeyDown, { passive: false });
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleBlur);
-    const el = this.options.container;
+    const el = this.getPointerTargetEl();
     el.addEventListener('pointerdown', this.handlePointerDown);
     el.addEventListener('pointermove', this.handlePointerMove);
     el.addEventListener('pointerup', this.handlePointerUp);
@@ -3143,7 +3196,7 @@ export class DanmakuEngine {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleBlur);
-    const el = this.options.container;
+    const el = this.getPointerTargetEl();
     el.removeEventListener('pointerdown', this.handlePointerDown);
     el.removeEventListener('pointermove', this.handlePointerMove);
     el.removeEventListener('pointerup', this.handlePointerUp);
