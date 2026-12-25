@@ -2882,14 +2882,93 @@ input:focus-visible {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
+}
+
+.dk-flow-screen--diff {
+  background:
+    radial-gradient(ellipse 68% 60% at 50% 42%, rgba(226, 194, 125, 0.08), transparent 68%),
+    linear-gradient(165deg, rgba(8, 6, 20, 0.92), rgba(14, 10, 30, 0.9));
 }
 
 .dk-flow-container {
+  position: relative;
+  z-index: 1;
   width: 100%;
   max-width: 1180px;
   display: flex;
   flex-direction: column;
   gap: 20px;
+}
+
+/* ==========================================================================
+   Ornate Semi-Transparent Mandala & Filigree Background Textures (Zero Rainbow)
+   ========================================================================== */
+
+.dk-ornate-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.dk-ornate-bg--char {
+  color: var(--char-primary, var(--dk-gold));
+  opacity: 0.24;
+  transition: opacity 220ms ease, transform 320ms ease;
+}
+
+.dk-ornate-bg--gemini {
+  color: #d8b4fe;
+}
+
+.dk-ornate-bg--chatgpt {
+  color: #bae6fd;
+}
+
+.dk-ornate-bg--claude {
+  color: #f6cf7a;
+}
+
+.dk-char-hero-card:hover .dk-ornate-bg--char,
+.dk-char-hero-card--selected .dk-ornate-bg--char {
+  opacity: 0.38;
+  transform: scale(1.03);
+}
+
+.dk-ornate-bg--shot-panel {
+  color: var(--dk-gold);
+  opacity: 0.22;
+}
+
+.dk-ornate-bg--shot-card {
+  color: var(--shot-accent, var(--dk-gold));
+  opacity: 0.24;
+  transition: opacity 180ms ease;
+}
+
+.dk-drawer-shot-card:hover .dk-ornate-bg--shot-card,
+.dk-drawer-shot-card--selected .dk-ornate-bg--shot-card {
+  opacity: 0.4;
+}
+
+.dk-ornate-bg--diff-panel {
+  color: var(--dk-gold);
+  opacity: 0.2;
+}
+
+.dk-ornate-bg--diff-card {
+  color: var(--dk-diff-color, var(--dk-gold));
+  opacity: 0.24;
+  transition: opacity 180ms ease, transform 260ms ease;
+}
+
+.dk-diff-hero-card:hover .dk-ornate-bg--diff-card,
+.dk-diff-hero-card--selected .dk-ornate-bg--diff-card {
+  opacity: 0.4;
+  transform: scale(1.03);
 }
 
 .dk-flow-header {
@@ -2981,6 +3060,8 @@ input:focus-visible {
 }
 
 .dk-char-hero-card__portrait-wrap {
+  position: relative;
+  z-index: 1;
   height: 278px;
   padding: 14px 12px 0;
   display: flex;
@@ -3005,6 +3086,8 @@ input:focus-visible {
 }
 
 .dk-char-hero-card__info {
+  position: relative;
+  z-index: 1;
   padding: 16px 18px 18px;
   display: flex;
   flex-direction: column;
@@ -3105,6 +3188,8 @@ input:focus-visible {
 }
 
 .dk-shot-drawer {
+  position: relative;
+  overflow: hidden;
   width: 100%;
   border-top: 2px solid var(--dk-gold-border-strong);
   background:
@@ -3129,6 +3214,8 @@ input:focus-visible {
 }
 
 .dk-shot-drawer__inner {
+  position: relative;
+  z-index: 1;
   width: 100%;
   max-width: 1120px;
   margin: 0 auto;
@@ -3196,6 +3283,8 @@ input:focus-visible {
 }
 
 .dk-drawer-shot-card {
+  position: relative;
+  overflow: hidden;
   text-align: left;
   padding: 18px 20px;
   border-radius: var(--dk-radius-md);
@@ -3213,6 +3302,13 @@ input:focus-visible {
   border-color: var(--shot-accent, var(--dk-gold-bright));
   background: linear-gradient(155deg, rgba(38, 24, 72, 0.96), rgba(14, 9, 30, 0.98));
   box-shadow: 0 0 26px color-mix(in srgb, var(--shot-accent, #e2c27d) 34%, transparent);
+}
+
+.dk-drawer-shot-card__top,
+.dk-drawer-shot-card__summary,
+.dk-drawer-shot-card .dk-shot-rows {
+  position: relative;
+  z-index: 1;
 }
 
 .dk-drawer-shot-card__top {
@@ -3253,6 +3349,8 @@ input:focus-visible {
 }
 
 .dk-diff-hero-card {
+  position: relative;
+  overflow: hidden;
   text-align: left;
   padding: 20px 22px;
   border-radius: var(--dk-radius-md);
@@ -3273,6 +3371,14 @@ input:focus-visible {
   box-shadow:
     0 0 28px color-mix(in srgb, var(--dk-diff-color, #e2c27d) 36%, transparent),
     0 14px 30px rgba(4, 2, 12, 0.76);
+}
+
+.dk-diff-hero-card__top,
+.dk-diff-hero-card__tagline,
+.dk-diff-hero-card__desc,
+.dk-diff-hero-card__footer {
+  position: relative;
+  z-index: 1;
 }
 
 .dk-diff-hero-card__top {

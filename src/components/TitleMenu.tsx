@@ -20,6 +20,13 @@ import {
   countUnlockedOstTracks,
 } from './MusicRoomModal';
 import { OptionsModal } from './OptionsModal';
+import {
+  CharacterMandalaBg,
+  DifficultyCardMandalaBg,
+  DifficultyPanelMandalaBg,
+  ShotCardCrestBg,
+  ShotPanelMandalaBg,
+} from './OrnateMandalaBg';
 
 type TitleFlowStep = 'menu' | 'select_char' | 'select_shot' | 'select_diff';
 type TitleModalId = null | 'practice' | 'replay' | 'music' | 'options';
@@ -601,9 +608,9 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
             <div className="dk-flow-title-block">
               <h2 className="dk-flow-title">
                 {pick({
-                  'zh-TW': 'STEP 1 · 選擇出擊少女',
+                  'zh-TW': '第一階段 · 選擇出擊少女',
                   en: 'STEP 1 · SELECT YOUR HEROINE',
-                  ja: 'STEP 1 · 出撃キャラクター選択',
+                  ja: 'ステップ 1 · 出撃キャラクター選択',
                 })}
               </h2>
               <p className="dk-flow-sub">
@@ -634,7 +641,8 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
                   <button
                     key={char.id}
                     type="button"
-                    className={`dk-char-hero-card ${
+                    data-char-id={char.id}
+                    className={`dk-char-hero-card dk-char-hero-card--${char.id} ${
                       isSelected ? 'dk-char-hero-card--selected' : ''
                     }`}
                     style={
@@ -650,6 +658,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
                     }}
                     onClick={() => handlePickCharacter(char.id)}
                   >
+                    <CharacterMandalaBg charId={char.id} />
                     <div className="dk-char-hero-card__portrait-wrap">
                       <img
                         className="dk-char-hero-card__portrait"
@@ -771,6 +780,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
             }
             onClick={(e) => e.stopPropagation()}
           >
+            <ShotPanelMandalaBg />
             <div className="dk-shot-drawer__inner">
               <div className="dk-shot-drawer__header">
                 <div className="dk-shot-drawer__actor">
@@ -783,11 +793,10 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
                   </div>
                   <div>
                     <div className="dk-shot-drawer__kicker">
-                      STEP 2 ·{' '}
                       {pick({
-                        'zh-TW': '選擇裝備型態 · SHOT TYPE',
-                        en: 'SELECT SHOT TYPE',
-                        ja: '装備タイプ選択',
+                        'zh-TW': '第二階段 · 選擇裝備型態',
+                        en: 'STEP 2 · SELECT SHOT TYPE',
+                        ja: 'ステップ 2 · 装備タイプ選択',
                       })}
                     </div>
                     <h3 className="dk-shot-drawer__title">
@@ -824,6 +833,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
                     <button
                       key={st}
                       type="button"
+                      data-shot-type={st}
                       className={`dk-drawer-shot-card ${
                         selected ? 'dk-drawer-shot-card--selected' : ''
                       }`}
@@ -837,8 +847,15 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
                       }}
                       onClick={() => handlePickShot(st)}
                     >
+                      <ShotCardCrestBg shotType={st} />
                       <div className="dk-drawer-shot-card__top">
-                        <span className="dk-shot-badge">TYPE {st}</span>
+                        <span className="dk-shot-badge">
+                          {pick({
+                            'zh-TW': `型態 ${st}`,
+                            en: `TYPE ${st}`,
+                            ja: `タイプ ${st}`,
+                          })}
+                        </span>
                         <span className="dk-drawer-shot-card__name">
                           {pick(profile.name)}
                         </span>
@@ -902,7 +919,8 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
           STEP 3: Difficulty Select -> Immediately Launches Game!
          =================================================================== */}
       {flowStep === 'select_diff' && (
-        <section className="dk-flow-screen" aria-label="Difficulty Select">
+        <section className="dk-flow-screen dk-flow-screen--diff" aria-label="Difficulty Select">
+          <DifficultyPanelMandalaBg />
           <div className="dk-flow-container">
             <div className="dk-flow-header">
               <button
@@ -927,7 +945,13 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
                 </span>
                 <span className="dk-flow-sep">›</span>
                 <span className="dk-flow-crumb dk-flow-crumb--done">
-                  ✓ TYPE {shotType} · {pick(activeChar.shots[shotType].name)}
+                  ✓{' '}
+                  {pick({
+                    'zh-TW': `型態 ${shotType}`,
+                    en: `TYPE ${shotType}`,
+                    ja: `タイプ ${shotType}`,
+                  })}{' '}
+                  · {pick(activeChar.shots[shotType].name)}
                 </span>
                 <span className="dk-flow-sep">›</span>
                 <span className="dk-flow-crumb dk-flow-crumb--active">
@@ -939,9 +963,9 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
             <div className="dk-flow-title-block">
               <h2 className="dk-flow-title">
                 {pick({
-                  'zh-TW': 'STEP 3 · 選擇難度 — 點擊立即出擊！',
+                  'zh-TW': '第三階段 · 選擇難度 — 點擊立即出擊！',
                   en: 'STEP 3 · SELECT DIFFICULTY TO SORTIE!',
-                  ja: 'STEP 3 · 難易度選択 — クリックで即出撃！',
+                  ja: 'ステップ 3 · 難易度選択 — クリックで即出撃！',
                 })}
               </h2>
               <p className="dk-flow-sub">
@@ -965,6 +989,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
                   <button
                     key={card.id}
                     type="button"
+                    data-diff-id={card.id}
                     className={`dk-diff-hero-card ${
                       selected ? 'dk-diff-hero-card--selected' : ''
                     }`}
@@ -978,12 +1003,17 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
                     }}
                     onClick={() => handlePickDifficultyAndLaunch(card.id)}
                   >
+                    <DifficultyCardMandalaBg diffId={card.id} />
                     <div className="dk-diff-hero-card__top">
                       <span className="dk-diff-hero-card__name">
                         {pick(card.name)}
                       </span>
                       <span className="dk-diff-hero-card__mul dk-tabular">
-                        {card.scoreMul}× SCORE
+                        {pick({
+                          'zh-TW': `${card.scoreMul}× 分數倍率`,
+                          en: `${card.scoreMul}× SCORE`,
+                          ja: `スコア ${card.scoreMul}×`,
+                        })}
                       </span>
                     </div>
 
@@ -996,14 +1026,25 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
 
                     <div className="dk-diff-hero-card__footer">
                       <div className="dk-diff-hero-card__hi">
-                        <span>HI-SCORE</span>
+                        <span>
+                          {pick({
+                            'zh-TW': '最高紀錄',
+                            en: 'HI-SCORE',
+                            ja: 'ハイスコア',
+                          })}
+                        </span>
                         <strong className="dk-tabular">
                           {formatScoreCompact(hiScore)}
                         </strong>
                       </div>
                       {clears > 0 ? (
                         <span className="dk-diff-card__clear">
-                          ★ CLR×{clears}
+                          ★{' '}
+                          {pick({
+                            'zh-TW': `通關×${clears}`,
+                            en: `CLR×${clears}`,
+                            ja: `クリア×${clears}`,
+                          })}
                         </span>
                       ) : (
                         <span className="dk-diff-hero-card__launch">
