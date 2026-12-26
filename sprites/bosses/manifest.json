@@ -1,0 +1,31 @@
+{
+  "sprites": {
+    "jensen_huang": "./sprites/bosses/jensen_huang.webp",
+    "mark_zuckerberg": "./sprites/bosses/mark_zuckerberg.webp",
+    "elon_musk": "./sprites/bosses/elon_musk.webp",
+    "sam_altman": "./sprites/bosses/sam_altman.webp",
+    "dario_amodei": "./sprites/bosses/dario_amodei.webp"
+  },
+  "fullSprites": {
+    "jensen_huang": "./sprites/bosses/boss_sprite_jensen.webp",
+    "mark_zuckerberg": "./sprites/bosses/boss_sprite_zuck.webp",
+    "elon_musk": "./sprites/bosses/boss_sprite_elon.webp",
+    "sam_altman": "./sprites/bosses/boss_sprite_sam.webp",
+    "dario_amodei": "./sprites/bosses/boss_sprite_dario.webp"
+  },
+  "portraits": {
+    "jensen_huang": "./sprites/bosses/jensen_huang_portrait.webp",
+    "mark_zuckerberg": "./sprites/bosses/mark_zuckerberg_portrait.webp",
+    "elon_musk": "./sprites/bosses/elon_musk_portrait.webp",
+    "sam_altman": "./sprites/bosses/sam_altman_portrait.webp",
+    "dario_amodei": "./sprites/bosses/dario_amodei_portrait.webp"
+  },
+  "playerBack": {
+    "gemini": "./sprites/player_back_gemini.webp",
+    "chatgpt": "./sprites/player_back_chatgpt.webp",
+    "claude": "./sprites/player_back_claude.webp"
+  },
+  "auraCircle": "./sprites/bosses/boss_aura_circle.png",
+  "auraFlame": "./sprites/bosses/boss_aura_flame.png",
+  "hackShard": "./sprites/pickup_hack_shard.png"
+}
