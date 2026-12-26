@@ -1681,6 +1681,7 @@ input:focus-visible {
   height: 132px;
   opacity: 0.82;
   pointer-events: none;
+  will-change: transform;
   animation: dkAstrolabeSpin 48s linear infinite;
 }
 
@@ -1708,11 +1709,8 @@ input:focus-visible {
   font-weight: 900;
   letter-spacing: 0.12em;
   line-height: 1.05;
-  background: linear-gradient(180deg, #fff9e6 0%, #fae3aa 45%, #d4a64a 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.92)) drop-shadow(0 0 10px rgba(226, 194, 125, 0.45));
+  color: #fae3aa;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.92), 0 0 10px rgba(226, 194, 125, 0.45);
 }
 
 .dk-hud-emblem__meta {
@@ -1766,15 +1764,16 @@ input:focus-visible {
   padding: 7px 10px 8px;
   border-radius: 9px;
   background:
-    linear-gradient(135deg, rgba(10, 24, 30, 0.9), rgba(8, 12, 26, 0.94));
-  border: 1px solid rgba(94, 234, 212, 0.52);
+    linear-gradient(135deg, rgba(10, 24, 30, 0.94), rgba(8, 12, 26, 0.96));
+  border: 1px solid rgba(94, 234, 212, 0.56);
   box-shadow:
     0 6px 20px rgba(0, 0, 0, 0.72),
     0 0 14px rgba(94, 234, 212, 0.16),
     inset 0 1px 0 rgba(250, 227, 170, 0.2);
-  backdrop-filter: blur(4px);
+  /* ZERO backdrop-filter over 60FPS playfield canvas for rock-solid compositor FPS! */
+  contain: layout style paint;
   overflow: hidden;
-  transition: border-color 180ms ease, box-shadow 180ms ease;
+  transition: border-color 180ms ease;
 }
 
 /* Subtle gilded temple corner accents */
@@ -1816,18 +1815,10 @@ input:focus-visible {
 
 @keyframes dkHackArmedPulse {
   0%, 100% {
-    box-shadow:
-      0 0 0 1px rgba(110, 231, 183, 0.42),
-      0 0 18px rgba(94, 234, 212, 0.42),
-      0 8px 22px rgba(0, 0, 0, 0.76),
-      inset 0 0 12px rgba(110, 231, 183, 0.18);
+    opacity: 0.9;
   }
   50% {
-    box-shadow:
-      0 0 0 1px rgba(250, 227, 170, 0.65),
-      0 0 28px rgba(110, 231, 183, 0.78),
-      0 8px 24px rgba(0, 0, 0, 0.8),
-      inset 0 0 18px rgba(94, 234, 212, 0.34);
+    opacity: 1;
   }
 }
 

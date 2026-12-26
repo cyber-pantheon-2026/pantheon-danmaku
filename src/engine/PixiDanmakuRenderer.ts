@@ -13,6 +13,10 @@ import {
   Texture,
   type Renderer,
 } from 'pixi.js';
+import {
+  FastCanvas2DRenderer,
+  type FastCanvas2DAssets,
+} from './FastCanvas2DRenderer';
 import type {
   BossCeoId,
   DanmakuStageDef,
@@ -45,6 +49,7 @@ const POC_Y = 170;
 const OPTION_ORB_CAP = 6;
 const MINION_SPRITE_CAP = 64;
 const MINION_HP_BAR_CAP = 32;
+const LASER_SPRITE_CAP = 36;
 const PARALLAX_MOTE_COUNT = 28;
 const BG_TARGET_WIDTH = PLAYFIELD_WIDTH + 24; // Extra ±12px margin for ±10px horizontal parallax sway
 const SPELL_MANDALA_TARGET_SIZE = 960; // ~1.15× playfield diagonal so corners never show while rotating
@@ -161,11 +166,49 @@ function hexToCss(hex: number): string {
   return `#${hex.toString(16).padStart(6, '0')}`;
 }
 
+/**
+ * Probes whether the browser has a true hardware-accelerated WebGL context.
+ * Returns true when running on software rasterizers (SwiftShader / llvmpipe / Mesa Offscreen)
+ * or when failIfMajorPerformanceCaveat rejects WebGL, so we can immediately use FastCanvas2DRenderer
+ * for locked 60 FPS instead of 6 FPS software-emulated WebGL shaders!
+ */
+function isSoftwareOrSlowWebGL(): boolean {
+  if (typeof document === 'undefined') return false;
+  try {
+    const probe = document.createElement('canvas');
+    const gl =
+      (probe.getContext('webgl2', { failIfMajorPerformanceCaveat: true }) as
+        | WebGL2RenderingContext
+        | null) ||
+      (probe.getContext('webgl', { failIfMajorPerformanceCaveat: true }) as
+        | WebGLRenderingContext
+        | null);
+    if (!gl) return true;
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    if (dbg) {
+      const name = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '');
+      if (/swiftshader|llvmpipe|softpipe|software|basic render|mesa offscreen|angle.*swiftshader/i.test(name)) {
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        return true;
+      }
+    }
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 export class PixiDanmakuRenderer {
   public backend: 'webgpu' | 'webgl' | 'canvas2d' = 'webgl';
 
   private hostEl: HTMLElement;
   private renderer: Renderer | null = null;
+  private fastCanvas2D: FastCanvas2DRenderer | null = null;
+  private backendForced = false;
+  private slowFrameCount = 0;
+  private slowFrameMsSum = 0;
+  private lastRenderWallMs = 0;
   private stageRoot = new Container();
   private worldLayer = new Container();
 
@@ -204,8 +247,12 @@ export class PixiDanmakuRenderer {
   private bossContainer = new Container();
   private bossSprite = new Sprite();
 
-  // SINGLE lightweight dynamic vector overlay (Boss HP arc + Bomb ring + Hack Glitch Wave + Warning Lasers)
+  // SINGLE lightweight dynamic vector overlay (Boss HP arc + Bomb ring + Hack Glitch Wave)
   private overlayGfx = new Graphics();
+  // Pooled Warning Laser Sprite beams (replaces 1,080/frame Graphics line tessellations!)
+  private laserLayer = new Container();
+  private laserOuterSprites: Sprite[] = [];
+  private laserCoreSprites: Sprite[] = [];
 
   // Bottom-edge ▼ BOSS indicator (pre-baked pill sprite + cached text, outside shake)
   private bossMarkerContainer = new Container();
@@ -302,8 +349,12 @@ export class PixiDanmakuRenderer {
   private currentPlayerCharId = '';
   private currentPlayerIsBack = false;
   private currentBossKey = '';
+  private currentBossTargetSize = 96;
   private lastElapsed = 0;
   private destroyed = false;
+
+  // Reusable asset view passed to FastCanvas2DRenderer with ZERO per-frame allocations
+  private canvas2dAssets: FastCanvas2DAssets | null = null;
 
   constructor(hostEl: HTMLElement) {
     this.hostEl = hostEl;
@@ -316,64 +367,137 @@ export class PixiDanmakuRenderer {
         ? new URLSearchParams(window.location.search)
         : new URLSearchParams();
     const backendParam = params.get('backend')?.toLowerCase();
-    const preferredBackend: 'webgpu' | 'webgl' =
-      backendParam === 'webgl' ? 'webgl' : 'webgpu';
-    const fallbackBackend: 'webgpu' | 'webgl' =
-      preferredBackend === 'webgpu' ? 'webgl' : 'webgpu';
+    this.backendForced =
+      backendParam === 'webgl' ||
+      backendParam === 'webgpu' ||
+      backendParam === 'canvas2d';
 
-    try {
-      this.renderer = await autoDetectRenderer({
-        width: PLAYFIELD_WIDTH,
-        height: PLAYFIELD_HEIGHT,
-        preference: preferredBackend,
-        antialias: false,
-        backgroundAlpha: 1,
-        backgroundColor: 0x070812,
-        resolution: dpr,
-        autoDensity: true,
-      });
-    } catch {
-      this.renderer = await autoDetectRenderer({
-        width: PLAYFIELD_WIDTH,
-        height: PLAYFIELD_HEIGHT,
-        preference: fallbackBackend,
-        antialias: false,
-        backgroundAlpha: 1,
-        backgroundColor: 0x070812,
-        resolution: dpr,
-        autoDensity: true,
-      });
-    }
+    const useFastCanvas2D =
+      backendParam === 'canvas2d' ||
+      (!this.backendForced && isSoftwareOrSlowWebGL());
 
-    if (this.destroyed) {
-      this.renderer.destroy(true);
-      this.renderer = null;
-      return;
-    }
-
-    if (this.renderer.type === RendererType.WEBGPU) {
-      this.backend = 'webgpu';
-    } else if (this.renderer.type === RendererType.WEBGL) {
-      this.backend = 'webgl';
-    } else {
+    if (useFastCanvas2D) {
+      this.fastCanvas2D = new FastCanvas2DRenderer(this.hostEl);
       this.backend = 'canvas2d';
-    }
+    } else {
+      // Default to mature hardware WebGL2 (opt-in ?backend=webgpu) to avoid experimental WebGPU stalls
+      const preferredBackend: 'webgpu' | 'webgl' =
+        backendParam === 'webgpu' ? 'webgpu' : 'webgl';
+      const fallbackBackend: 'webgpu' | 'webgl' =
+        preferredBackend === 'webgpu' ? 'webgl' : 'webgpu';
 
-    const canvas = this.renderer.canvas as HTMLCanvasElement;
-    canvas.style.width = '100%';
-    canvas.style.height = '100%';
-    canvas.style.display = 'block';
-    canvas.style.touchAction = 'none';
-    this.hostEl.innerHTML = '';
-    this.hostEl.appendChild(canvas);
+      try {
+        this.renderer = await autoDetectRenderer({
+          width: PLAYFIELD_WIDTH,
+          height: PLAYFIELD_HEIGHT,
+          preference: preferredBackend,
+          antialias: false,
+          backgroundAlpha: 1,
+          backgroundColor: 0x070812,
+          resolution: dpr,
+          autoDensity: true,
+        });
+      } catch {
+        try {
+          this.renderer = await autoDetectRenderer({
+            width: PLAYFIELD_WIDTH,
+            height: PLAYFIELD_HEIGHT,
+            preference: fallbackBackend,
+            antialias: false,
+            backgroundAlpha: 1,
+            backgroundColor: 0x070812,
+            resolution: dpr,
+            autoDensity: true,
+          });
+        } catch {
+          this.fastCanvas2D = new FastCanvas2DRenderer(this.hostEl);
+          this.backend = 'canvas2d';
+        }
+      }
+
+      if (this.destroyed) {
+        this.renderer?.destroy(true);
+        this.renderer = null;
+        this.fastCanvas2D?.destroy();
+        this.fastCanvas2D = null;
+        return;
+      }
+
+      if (this.renderer) {
+        if (this.renderer.type === RendererType.WEBGPU) {
+          this.backend = 'webgpu';
+        } else if (this.renderer.type === RendererType.WEBGL) {
+          this.backend = 'webgl';
+        } else {
+          this.backend = 'canvas2d';
+        }
+
+        const canvas = this.renderer.canvas as HTMLCanvasElement;
+        canvas.style.width = '100%';
+        canvas.style.height = '100%';
+        canvas.style.display = 'block';
+        canvas.style.touchAction = 'none';
+        this.hostEl.innerHTML = '';
+        this.hostEl.appendChild(canvas);
+      }
+    }
 
     this.buildBulletAtlas();
     this.buildPickupAndSparkAtlas();
     this.buildPrebakedTextures();
     this.buildSceneGraph();
+    this.initCanvas2DAssetsView();
     this.loadBackgroundManifestOnce();
     this.loadBossManifestOnce();
     this.loadDeepSeekSprite();
+  }
+
+  private initCanvas2DAssetsView(): void {
+    const bulletAtlas = (this.bulletAtlasSource?.resource as HTMLCanvasElement) ?? document.createElement('canvas');
+    const pickupAtlas = (this.pickupAtlasSource?.resource as HTMLCanvasElement) ?? document.createElement('canvas');
+    this.canvas2dAssets = {
+      bulletAtlas,
+      pickupAtlas,
+      bossMagic: this.bossMagicTex.source.resource as CanvasImageSource,
+      bossFlame: this.bossFlameTex.source.resource as CanvasImageSource,
+      hackShield: this.hackShieldTex.source.resource as HTMLCanvasElement,
+      playerTrail: this.playerTrailTex.source.resource as HTMLCanvasElement,
+      focusRing: this.focusRingTex.source.resource as HTMLCanvasElement,
+      hitboxDot: this.hitboxDotTex.source.resource as HTMLCanvasElement,
+      optionOrb: this.optionOrbTex.source.resource as HTMLCanvasElement,
+      minions: {
+        drone: this.minionTextures.drone.source.resource as HTMLCanvasElement,
+        turret: this.minionTextures.turret.source.resource as HTMLCanvasElement,
+        firewall: this.minionTextures.firewall.source.resource as HTMLCanvasElement,
+        crawler: this.minionTextures.crawler.source.resource as HTMLCanvasElement,
+        sniper: this.minionTextures.sniper.source.resource as HTMLCanvasElement,
+        spiraler: this.minionTextures.spiraler.source.resource as HTMLCanvasElement,
+        bloomer: this.minionTextures.bloomer.source.resource as HTMLCanvasElement,
+        midboss: this.minionTextures.midboss.source.resource as HTMLCanvasElement,
+      },
+      pocLine: this.pocLineTex.source.resource as HTMLCanvasElement,
+      bossMarker: this.bossMarkerTex.source.resource as HTMLCanvasElement,
+      cageGlow: this.cageGlowTex.source.resource as HTMLCanvasElement,
+      mote: this.moteTex.source.resource as HTMLCanvasElement,
+      bgScrim: this.bgScrimTex.source.resource as HTMLCanvasElement,
+      spellMandala: this.spellMandalaFallbackTex.source.resource as CanvasImageSource,
+      stageBackdrop: null,
+      playerSprite: null,
+      playerIsBack: false,
+      bossSprite: null,
+      bossTargetSize: 96,
+      deepseekSprite: null,
+    };
+  }
+
+  private hotSwapToFastCanvas2D(): void {
+    if (this.destroyed || this.fastCanvas2D) return;
+    if (this.renderer) {
+      this.renderer.destroy(true);
+      this.renderer = null;
+    }
+    this.fastCanvas2D = new FastCanvas2DRenderer(this.hostEl);
+    this.backend = 'canvas2d';
   }
 
   // ---------------------------------------------------------------------------
@@ -1304,9 +1428,26 @@ export class PixiDanmakuRenderer {
     this.bossContainer.visible = false;
     this.worldLayer.addChild(this.bossContainer);
 
-    // 9. SINGLE lightweight dynamic overlayGfx (Boss HP ring + Bomb shockwave + Warning Lasers)
+    // 9. SINGLE lightweight dynamic overlayGfx (Boss HP ring + Bomb/Hack shockwave) + Pooled Laser Sprites!
     this.overlayGfx.visible = false;
     this.worldLayer.addChild(this.overlayGfx);
+
+    this.laserOuterSprites = new Array(LASER_SPRITE_CAP);
+    this.laserCoreSprites = new Array(LASER_SPRITE_CAP);
+    for (let i = 0; i < LASER_SPRITE_CAP; i++) {
+      const outer = new Sprite(Texture.WHITE);
+      outer.anchor.set(0, 0.5);
+      outer.visible = false;
+      const core = new Sprite(Texture.WHITE);
+      core.anchor.set(0, 0.5);
+      core.tint = 0xffffff;
+      core.visible = false;
+      this.laserOuterSprites[i] = outer;
+      this.laserCoreSprites[i] = core;
+      this.laserLayer.addChild(outer);
+      this.laserLayer.addChild(core);
+    }
+    this.worldLayer.addChild(this.laserLayer);
 
     // 10. Player sprite, flight trail, Zero-Day Hex Shield, focus ring & option orbs
     this.playerTrailSprite.texture = this.playerTrailTex;
@@ -2296,6 +2437,7 @@ export class PixiDanmakuRenderer {
   }
 
   private applyBossTexture(tex: Texture, targetSize: number): void {
+    this.currentBossTargetSize = targetSize;
     this.bossSprite.texture = tex;
     const maxDim = Math.max(tex.width, tex.height) || targetSize;
     const scale = targetSize / maxDim;
@@ -2498,14 +2640,68 @@ export class PixiDanmakuRenderer {
   // ---------------------------------------------------------------------------
 
   public render(frame: DanmakuRenderFrame): void {
-    if (!this.renderer || this.destroyed) return;
+    if (this.destroyed) return;
+
+    this.ensureStageBackdrop(frame.stage);
+    this.ensurePlayerTexture(frame.player.charId);
+    if (frame.boss && !frame.boss.defeated) {
+      this.ensureBossTexture(frame.boss);
+    }
+
+    // Ultra-fast Native Canvas2D Backend (locked 60 FPS on Linux Chrome / SwiftShader / software GPU!)
+    if (this.fastCanvas2D && this.canvas2dAssets) {
+      const a = this.canvas2dAssets;
+      a.bossMagic = this.bossMagicTex.source.resource as CanvasImageSource;
+      a.bossFlame = this.bossFlameTex.source.resource as CanvasImageSource;
+      a.spellMandala = this.spellMandalaSprite.texture.source.resource as CanvasImageSource;
+      a.stageBackdrop =
+        this.bgTileA.texture !== Texture.EMPTY
+          ? (this.bgTileA.texture.source.resource as CanvasImageSource)
+          : null;
+      a.playerSprite =
+        this.playerSprite.texture !== Texture.EMPTY
+          ? (this.playerSprite.texture.source.resource as CanvasImageSource)
+          : null;
+      a.playerIsBack = this.currentPlayerIsBack;
+      a.bossSprite =
+        this.bossSprite.texture !== Texture.EMPTY
+          ? (this.bossSprite.texture.source.resource as CanvasImageSource)
+          : null;
+      a.bossTargetSize = this.currentBossTargetSize;
+      a.deepseekSprite = this.deepseekTexture
+        ? (this.deepseekTexture.source.resource as CanvasImageSource)
+        : null;
+      this.fastCanvas2D.render(frame, a);
+      return;
+    }
+
+    if (!this.renderer) return;
+
+    // Adaptive slow-GPU watchdog: if WebGL/WebGPU runs <24 FPS for 45 consecutive frames (not forced),
+    // hot-swap seamlessly to FastCanvas2DRenderer!
+    const nowWall = performance.now();
+    if (!this.backendForced && this.lastRenderWallMs > 0) {
+      const wallDt = nowWall - this.lastRenderWallMs;
+      if (wallDt > 42 && wallDt < 600) {
+        this.slowFrameCount += 1;
+        this.slowFrameMsSum += wallDt;
+        if (this.slowFrameCount >= 45 && this.slowFrameMsSum / this.slowFrameCount > 42) {
+          this.hotSwapToFastCanvas2D();
+          if (this.fastCanvas2D && this.canvas2dAssets) {
+            this.render(frame);
+            return;
+          }
+        }
+      } else if (wallDt <= 30) {
+        this.slowFrameCount = 0;
+        this.slowFrameMsSum = 0;
+      }
+    }
+    this.lastRenderWallMs = nowWall;
 
     const rawDt = frame.elapsed - this.lastElapsed;
     const dt = rawDt >= 0 && rawDt < 0.25 ? rawDt : 1 / 60;
     this.lastElapsed = frame.elapsed;
-
-    this.ensureStageBackdrop(frame.stage);
-    this.ensurePlayerTexture(frame.player.charId);
 
     // Subtle comfort micro-shake (clamped to ±2px, zero rotation!)
     this.worldLayer.x = Math.max(-2, Math.min(2, frame.shakeX));
@@ -2518,6 +2714,7 @@ export class PixiDanmakuRenderer {
     const bossY = this.updateBossAndMagicCircle(frame);
     this.updateMinions(frame);
     this.updateDynamicOverlay(frame, bossY);
+    this.updateWarningLaserSprites(frame);
     this.updatePlayer(frame);
 
     // High-throughput ParticleContainers
@@ -2755,20 +2952,15 @@ export class PixiDanmakuRenderer {
   }
 
   /**
-   * The ONLY PIXI.Graphics object redrawn on demand:
-   *  1) Boss circular HP arc (only when boss is active)
-   *  2) Active Bomb expanding shockwave ring (only when bomb.active)
-   *  3) Warning telegraph laser lines & active beam flashes (only when warningLasers non-empty)
-   * Skips redrawing entirely when none of the 3 are active!
+   * The ONLY PIXI.Graphics object redrawn on demand (Boss HP arc + Bomb / Hack shockwaves).
+   * Warning Lasers are rendered via pooled Sprites in updateWarningLaserSprites() — ZERO tessellation!
    */
   private updateDynamicOverlay(frame: DanmakuRenderFrame, bossY: number): void {
     const boss = frame.boss && !frame.boss.defeated ? frame.boss : null;
     const bombActive = frame.bomb.active;
     const hackWave = frame.hackBypassWave && frame.hackBypassWave.active ? frame.hackBypassWave : null;
-    const lasers = frame.warningLasers;
-    const hasLasers = Boolean(lasers && lasers.length > 0);
 
-    if (!boss && !bombActive && !hackWave && !hasLasers) {
+    if (!boss && !bombActive && !hackWave) {
       this.overlayGfx.visible = false;
       return;
     }
@@ -2825,102 +3017,64 @@ export class PixiDanmakuRenderer {
       this.strokePolygon(g, x, y, Math.max(12, radius * 0.84), 6, -frame.elapsed * 2.6);
       g.stroke();
     }
+  }
 
-    // 3. Warning Lasers (0..0.72 pulsing telegraph lines, 0.72..1.0 white-core laser beams)
-    if (lasers && lasers.length > 0) {
-      for (let i = 0; i < lasers.length; i++) {
-        const laser = lasers[i];
-        const dx = laser.x2 - laser.x1;
-        const dy = laser.y2 - laser.y1;
-        const len = Math.hypot(dx, dy);
-        if (len < 1) continue;
+  /**
+   * Pooled Warning Laser Sprite beams (replaces 1,080/frame Graphics line tessellations!).
+   * 1 batched draw call for all 36 simultaneous warning lasers!
+   */
+  private updateWarningLaserSprites(frame: DanmakuRenderFrame): void {
+    const lasers = frame.warningLasers;
+    const count = lasers ? Math.min(lasers.length, LASER_SPRITE_CAP) : 0;
 
-        if (laser.progress < 0.72) {
-          const t = Math.max(0, laser.progress / 0.72);
-          const pulse =
-            0.45 + 0.55 * Math.abs(Math.sin(frame.elapsed * 26 + i * 1.1));
-
-          // Soft colored telegraph bloom
-          g.setStrokeStyle({
-            width: Math.max(3, laser.width * 0.36),
-            color: laser.colorHex,
-            alpha: 0.2 * pulse,
-          });
-          g.moveTo(laser.x1, laser.y1).lineTo(laser.x2, laser.y2);
-          g.stroke();
-
-          // Animated marching-dash warning line
-          const ux = dx / len;
-          const uy = dy / len;
-          const step = 24;
-          const dash = 12;
-          const phase = (frame.elapsed * 120) % step;
-          g.setStrokeStyle({
-            width: 1.8,
-            color: laser.colorHex,
-            alpha: 0.55 + 0.4 * pulse,
-          });
-          for (let d = -phase; d < len; d += step) {
-            const s0 = Math.max(0, d);
-            const s1 = Math.min(len, d + dash);
-            if (s1 > s0) {
-              g.moveTo(laser.x1 + ux * s0, laser.y1 + uy * s0).lineTo(
-                laser.x1 + ux * s1,
-                laser.y1 + uy * s1,
-              );
-            }
-          }
-          g.stroke();
-
-          // Crisp thin white telegraph centerline intensifying near fire
-          g.setStrokeStyle({
-            width: 1,
-            color: 0xffffff,
-            alpha: (0.25 + 0.55 * t) * pulse,
-          });
-          g.moveTo(laser.x1, laser.y1).lineTo(laser.x2, laser.y2);
-          g.stroke();
-        } else {
-          // Active beam flash (progress >= 0.72)
-          const beamT = Math.min(1, (laser.progress - 0.72) / 0.28);
-          const env =
-            beamT < 0.22 ? 1 : Math.max(0, 1 - (beamT - 0.22) / 0.78);
-          const w = Math.max(4, laser.width) * (0.85 + 0.3 * env);
-
-          // Outer colored bloom
-          g.setStrokeStyle({
-            width: w * 1.9,
-            color: laser.colorHex,
-            alpha: 0.32 * env,
-          });
-          g.moveTo(laser.x1, laser.y1).lineTo(laser.x2, laser.y2);
-          g.stroke();
-
-          // Vivid colored beam body
-          g.setStrokeStyle({
-            width: w,
-            color: laser.colorHex,
-            alpha: 0.92 * env,
-          });
-          g.moveTo(laser.x1, laser.y1).lineTo(laser.x2, laser.y2);
-          g.stroke();
-
-          // Pure white hot core
-          g.setStrokeStyle({
-            width: Math.max(2, w * 0.46),
-            color: 0xffffff,
-            alpha: 0.98 * env,
-          });
-          g.moveTo(laser.x1, laser.y1).lineTo(laser.x2, laser.y2);
-          g.stroke();
-
-          // Bright muzzle flare
-          g.circle(laser.x1, laser.y1, w * 0.75).fill({
-            color: 0xffffff,
-            alpha: 0.9 * env,
-          });
-        }
+    for (let i = 0; i < count; i++) {
+      const laser = lasers![i];
+      const dx = laser.x2 - laser.x1;
+      const dy = laser.y2 - laser.y1;
+      const len = Math.hypot(dx, dy);
+      const outer = this.laserOuterSprites[i];
+      const core = this.laserCoreSprites[i];
+      if (len < 1) {
+        outer.visible = false;
+        core.visible = false;
+        continue;
       }
+
+      const ang = Math.atan2(dy, dx);
+      outer.visible = true;
+      outer.x = laser.x1;
+      outer.y = laser.y1;
+      outer.rotation = ang;
+      outer.width = len;
+      outer.tint = laser.colorHex;
+
+      core.visible = true;
+      core.x = laser.x1;
+      core.y = laser.y1;
+      core.rotation = ang;
+      core.width = len;
+
+      if (laser.progress < 0.72) {
+        const t = Math.max(0, laser.progress / 0.72);
+        const pulse = 0.45 + 0.55 * Math.abs(Math.sin(frame.elapsed * 26 + i * 1.1));
+        outer.height = Math.max(3, laser.width * 0.45);
+        outer.alpha = (0.28 + 0.25 * t) * pulse;
+        core.height = 1.4;
+        core.alpha = (0.3 + 0.55 * t) * pulse;
+      } else {
+        const beamT = Math.min(1, (laser.progress - 0.72) / 0.28);
+        const env = beamT < 0.22 ? 1 : Math.max(0, 1 - (beamT - 0.22) / 0.78);
+        const w = Math.max(4, laser.width) * (0.85 + 0.3 * env);
+        outer.height = w * 1.65;
+        outer.alpha = 0.78 * env;
+        core.height = Math.max(2, w * 0.48);
+        core.alpha = 0.98 * env;
+      }
+    }
+
+    for (let i = count; i < LASER_SPRITE_CAP; i++) {
+      this.laserOuterSprites[i].visible = false;
+      this.laserCoreSprites[i].visible = false;
     }
   }
 
@@ -3039,7 +3193,8 @@ export class PixiDanmakuRenderer {
       const s = Math.max(0.45, pool.radius[i] / 7.5);
       pt.scaleX = s;
       pt.scaleY = s;
-      pt.texture = this.bulletFrames[pool.shape[i]][pool.color[i]];
+      const nextTex = this.bulletFrames[pool.shape[i]][pool.color[i]];
+      if (pt.texture !== nextTex) pt.texture = nextTex;
       children[i] = pt;
     }
     children.length = count;
@@ -3201,6 +3356,10 @@ export class PixiDanmakuRenderer {
     this.deepseekTexture = null;
 
     this.stageRoot.destroy({ children: true });
+    if (this.fastCanvas2D) {
+      this.fastCanvas2D.destroy();
+      this.fastCanvas2D = null;
+    }
     if (this.renderer) {
       this.renderer.destroy(true);
       this.renderer = null;

@@ -32,6 +32,127 @@ export interface ArcadeHudProps {
 
 const MAX_DISPLAY_PIPS = 8;
 
+/**
+ * Memoized static bottom dock (Controls Legend + Cyber Pantheon Emblem SVG)
+ * so 8Hz HUD score/graze updates never re-diff the inline SVG astrolabe!
+ */
+const HudBottomDock = memo(function HudBottomDock() {
+  const { pick } = useI18n();
+  return (
+    <div className="dk-hud-bottom-dock">
+      <div className="dk-controls-legend">
+        <div className="dk-controls-legend__title">
+          {pick({
+            'zh-TW': '操作指南',
+            en: 'CONTROLS',
+            ja: '操作方法',
+          })}
+        </div>
+        <div className="dk-controls-grid">
+          <div className="dk-control-item">
+            <span className="dk-kbd">WASD / ↑↓←→</span>
+            <span>{pick({ 'zh-TW': '移動', en: 'Move', ja: '移動' })}</span>
+          </div>
+          <div className="dk-control-item">
+            <span className="dk-kbd">Shift</span>
+            <span>{pick({ 'zh-TW': '低速判定', en: 'Focus', ja: '低速移動' })}</span>
+          </div>
+          <div className="dk-control-item">
+            <span className="dk-kbd">Z</span>
+            <span>{pick({ 'zh-TW': '射擊 / 對話', en: 'Shot / Talk', ja: 'ショット' })}</span>
+          </div>
+          <div className="dk-control-item">
+            <span className="dk-kbd">X / Space</span>
+            <span>{pick({ 'zh-TW': '符卡炸彈', en: 'Spell Bomb', ja: 'ボム発動' })}</span>
+          </div>
+          <div className="dk-control-item">
+            <span className="dk-kbd">Esc</span>
+            <span>{pick({ 'zh-TW': '暫停選單', en: 'Pause', ja: 'ポーズ' })}</span>
+          </div>
+          <div className="dk-control-item">
+            <span className="dk-kbd">Drag</span>
+            <span>{pick({ 'zh-TW': '觸控拖曳', en: 'Touch Drag', ja: 'ドラッグ移動' })}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Right-Bottom Vertical Touhou-Style Cyber Pantheon Emblem Seal */}
+      <div
+        className="dk-hud-emblem"
+        aria-label="Cyber Pantheon Temple Emblem"
+      >
+        <svg
+          className="dk-hud-emblem__astrolabe"
+          viewBox="0 0 140 140"
+          fill="none"
+          aria-hidden="true"
+        >
+          <circle
+            cx="70"
+            cy="70"
+            r="62"
+            stroke="rgba(250, 227, 170, 0.34)"
+            strokeWidth="1"
+            strokeDasharray="3 4"
+          />
+          <circle
+            cx="70"
+            cy="70"
+            r="52"
+            stroke="rgba(226, 194, 125, 0.48)"
+            strokeWidth="1.2"
+          />
+          <circle
+            cx="70"
+            cy="70"
+            r="38"
+            stroke="rgba(94, 234, 212, 0.25)"
+            strokeWidth="0.9"
+            strokeDasharray="6 3"
+          />
+          <polygon
+            points="70,10 74,26 70,22 66,26"
+            fill="rgba(250, 227, 170, 0.72)"
+          />
+          <polygon
+            points="70,130 74,114 70,118 66,114"
+            fill="rgba(250, 227, 170, 0.72)"
+          />
+          <polygon
+            points="10,70 26,66 22,70 26,74"
+            fill="rgba(250, 227, 170, 0.72)"
+          />
+          <polygon
+            points="130,70 114,66 118,70 114,74"
+            fill="rgba(250, 227, 170, 0.72)"
+          />
+          <path
+            d="M27 27 L113 113 M113 27 L27 113"
+            stroke="rgba(226, 194, 125, 0.16)"
+            strokeWidth="0.8"
+          />
+        </svg>
+
+        <div className="dk-hud-emblem__inner">
+          <span className="dk-hud-emblem__kanji">
+            {pick({
+              'zh-TW': '東方電腦神殿',
+              en: '東方電腦神殿',
+              ja: '東方電脳神殿',
+            })}
+          </span>
+          <div className="dk-hud-emblem__meta">
+            <span className="dk-hud-emblem__latin">CYBER PANTHEON</span>
+            <span className="dk-hud-emblem__seal" aria-hidden="true">
+              神殿
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+});
+
 export const ArcadeHud = memo(function ArcadeHud({
   hud,
   character,
@@ -289,118 +410,8 @@ export const ArcadeHud = memo(function ArcadeHud({
         </div>
       )}
 
-      {/* Bottom Dock: Compact Controls Legend + Vertical Cyber Pantheon Emblem Seal */}
-      <div className="dk-hud-bottom-dock">
-        <div className="dk-controls-legend">
-          <div className="dk-controls-legend__title">
-            {pick({
-              'zh-TW': '操作指南',
-              en: 'CONTROLS',
-              ja: '操作方法',
-            })}
-          </div>
-          <div className="dk-controls-grid">
-            <div className="dk-control-item">
-              <span className="dk-kbd">WASD / ↑↓←→</span>
-              <span>{pick({ 'zh-TW': '移動', en: 'Move', ja: '移動' })}</span>
-            </div>
-            <div className="dk-control-item">
-              <span className="dk-kbd">Shift</span>
-              <span>{pick({ 'zh-TW': '低速判定', en: 'Focus', ja: '低速移動' })}</span>
-            </div>
-            <div className="dk-control-item">
-              <span className="dk-kbd">Z</span>
-              <span>{pick({ 'zh-TW': '射擊 / 對話', en: 'Shot / Talk', ja: 'ショット' })}</span>
-            </div>
-            <div className="dk-control-item">
-              <span className="dk-kbd">X / Space</span>
-              <span>{pick({ 'zh-TW': '符卡炸彈', en: 'Spell Bomb', ja: 'ボム発動' })}</span>
-            </div>
-            <div className="dk-control-item">
-              <span className="dk-kbd">Esc</span>
-              <span>{pick({ 'zh-TW': '暫停選單', en: 'Pause', ja: 'ポーズ' })}</span>
-            </div>
-            <div className="dk-control-item">
-              <span className="dk-kbd">Drag</span>
-              <span>{pick({ 'zh-TW': '觸控拖曳', en: 'Touch Drag', ja: 'ドラッグ移動' })}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Right-Bottom Vertical Touhou-Style Cyber Pantheon Emblem Seal */}
-        <div
-          className="dk-hud-emblem"
-          aria-label="Cyber Pantheon Temple Emblem"
-        >
-          <svg
-            className="dk-hud-emblem__astrolabe"
-            viewBox="0 0 140 140"
-            fill="none"
-            aria-hidden="true"
-          >
-            <circle
-              cx="70"
-              cy="70"
-              r="62"
-              stroke="rgba(250, 227, 170, 0.34)"
-              strokeWidth="1"
-              strokeDasharray="3 4"
-            />
-            <circle
-              cx="70"
-              cy="70"
-              r="52"
-              stroke="rgba(226, 194, 125, 0.48)"
-              strokeWidth="1.2"
-            />
-            <circle
-              cx="70"
-              cy="70"
-              r="38"
-              stroke="rgba(94, 234, 212, 0.25)"
-              strokeWidth="0.9"
-              strokeDasharray="6 3"
-            />
-            <polygon
-              points="70,10 74,26 70,22 66,26"
-              fill="rgba(250, 227, 170, 0.72)"
-            />
-            <polygon
-              points="70,130 74,114 70,118 66,114"
-              fill="rgba(250, 227, 170, 0.72)"
-            />
-            <polygon
-              points="10,70 26,66 22,70 26,74"
-              fill="rgba(250, 227, 170, 0.72)"
-            />
-            <polygon
-              points="130,70 114,66 118,70 114,74"
-              fill="rgba(250, 227, 170, 0.72)"
-            />
-            <path
-              d="M27 27 L113 113 M113 27 L27 113"
-              stroke="rgba(226, 194, 125, 0.16)"
-              strokeWidth="0.8"
-            />
-          </svg>
-
-          <div className="dk-hud-emblem__inner">
-            <span className="dk-hud-emblem__kanji">
-              {pick({
-                'zh-TW': '東方電腦神殿',
-                en: '東方電腦神殿',
-                ja: '東方電脳神殿',
-              })}
-            </span>
-            <div className="dk-hud-emblem__meta">
-              <span className="dk-hud-emblem__latin">CYBER PANTHEON</span>
-              <span className="dk-hud-emblem__seal" aria-hidden="true">
-                神殿
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
+      {/* Bottom Dock: Memoized Controls Legend + Vertical Cyber Pantheon Emblem Seal */}
+      <HudBottomDock />
     </aside>
   );
 });

@@ -406,6 +406,60 @@ export class DanmakuEngine {
   private autoFire = true;
   private playerBulletAlpha = 0.42;
 
+  // Pre-allocated zero-GC render frame scratch objects (eliminates 600+ allocs/sec!)
+  private readonly optionPosPool: Array<{ x: number; y: number }> = [
+    { x: 0, y: 0 },
+    { x: 0, y: 0 },
+    { x: 0, y: 0 },
+    { x: 0, y: 0 },
+  ];
+  private readonly activeOptionPositions: Array<{ x: number; y: number }> = [];
+  private readonly renderBossScratch: RenderBossState = {
+    id: 'jensen_huang',
+    spriteKey: 'jensen_huang',
+    x: 0,
+    y: 0,
+    hp: 0,
+    maxHp: 1,
+    isSpell: false,
+    accentColor: '#38bdf8',
+    bossColor: '#38bdf8',
+    phaseIndex: 0,
+    phaseTotal: 1,
+    hitFlash: 0,
+    age: 0,
+    defeated: false,
+  };
+  private readonly renderPlayerScratch = {
+    charId: 'gemini' as PlayableGirlId,
+    x: 0,
+    y: 0,
+    vx: 0,
+    focused: false,
+    power: 0,
+    invulnSec: 0,
+    deathbombSec: 0,
+    hackBarrierActive: false,
+    alive: true,
+    accentColor: '#a78bfa',
+    optionPositions: [] as Array<{ x: number; y: number }>,
+  };
+  private readonly renderBombScratch = {
+    active: false,
+    x: 0,
+    y: 0,
+    radius: 0,
+    alpha: 0,
+    colorHex: 0xc084fc,
+  };
+  private readonly renderHackWaveScratch = {
+    active: false,
+    x: 0,
+    y: 0,
+    radius: 0,
+    alpha: 0,
+  };
+
   // Input state
   private keys = new Set<string>();
   private manualFocus = false;
@@ -1292,21 +1346,23 @@ export class DanmakuEngine {
   private getOptionPositions(): Array<{ x: number; y: number }> {
     // True Touhou stepped options: 0 at 0.00 (Lv.1), 1 at 1.00 (Lv.2), 2 at 2.00 (Lv.3), 3 at 3.00 (Lv.4), 4 at 4.00 (MAX)
     const count = Math.max(0, Math.min(4, Math.floor(this.power / 100)));
-    if (count === 0) return [];
+    const out = this.activeOptionPositions;
+    out.length = count;
+    if (count === 0) return out;
     const focused = this.isFocused();
-    const out: Array<{ x: number; y: number }> = [];
     const spreadX = focused ? 18 : 38;
     const baseY = focused ? -24 : 8;
 
     for (let i = 0; i < count; i++) {
       const t = count === 1 ? 0 : (i / (count - 1)) * 2 - 1;
-      const ox = this.playerX + t * spreadX * (count >= 3 ? 1.15 : 0.85);
-      const oy =
+      const slot = this.optionPosPool[i];
+      slot.x = this.playerX + t * spreadX * (count >= 3 ? 1.15 : 0.85);
+      slot.y =
         this.playerY +
         baseY +
         Math.abs(t) * (focused ? 6 : 12) +
         Math.sin(this.elapsed * 5 + i * 1.4) * 2.5;
-      out.push({ x: ox, y: oy });
+      out[i] = slot;
     }
     return out;
   }
@@ -2894,26 +2950,27 @@ export class DanmakuEngine {
 
   private renderFrame(): void {
     const shotProfile = this.character.shots[this.shotType];
-    const renderBoss: RenderBossState | null = this.boss
-      ? {
-          id: this.stage.bossId,
-          spriteKey: this.stage.bossSpriteKey,
-          x: this.boss.x,
-          y: this.boss.y,
-          hp: this.boss.hp,
-          maxHp: this.boss.maxHp,
-          isSpell: this.stage.phases[this.boss.phaseIndex]?.isSpell ?? false,
-          accentColor:
-            this.stage.phases[this.boss.phaseIndex]?.accentColor ??
-            this.stage.bossAccent,
-          bossColor: this.stage.bossColor,
-          phaseIndex: this.boss.phaseIndex,
-          phaseTotal: this.stage.phases.length,
-          hitFlash: this.boss.hitFlash,
-          age: this.boss.age,
-          defeated: this.boss.defeated,
-        }
-      : null;
+    let renderBoss: RenderBossState | null = null;
+    if (this.boss) {
+      const b = this.boss;
+      const phase = this.stage.phases[b.phaseIndex];
+      const rb = this.renderBossScratch;
+      rb.id = this.stage.bossId;
+      rb.spriteKey = this.stage.bossSpriteKey;
+      rb.x = b.x;
+      rb.y = b.y;
+      rb.hp = b.hp;
+      rb.maxHp = b.maxHp;
+      rb.isSpell = phase?.isSpell ?? false;
+      rb.accentColor = phase?.accentColor ?? this.stage.bossAccent;
+      rb.bossColor = this.stage.bossColor;
+      rb.phaseIndex = b.phaseIndex;
+      rb.phaseTotal = this.stage.phases.length;
+      rb.hitFlash = b.hitFlash;
+      rb.age = b.age;
+      rb.defeated = b.defeated;
+      renderBoss = rb;
+    }
 
     // Reuse renderWarningLasers slots in-place to avoid per-frame GC churn
     const laserCount = this.warningLasers.length;
@@ -2944,6 +3001,35 @@ export class DanmakuEngine {
       }
     }
 
+    const rp = this.renderPlayerScratch;
+    rp.charId = this.character.id;
+    rp.x = this.playerX;
+    rp.y = this.playerY;
+    rp.vx = this.playerVx;
+    rp.focused = this.isFocused();
+    rp.power = this.power;
+    rp.invulnSec = this.invulnSec;
+    rp.deathbombSec = this.deathbombSec;
+    rp.hackBarrierActive = this.hackBarrierActive;
+    rp.alive = this.playerAlive;
+    rp.accentColor = shotProfile.accentColor;
+    rp.optionPositions = this.getOptionPositions();
+
+    const rbomb = this.renderBombScratch;
+    rbomb.active = this.bombActive;
+    rbomb.x = this.bombX;
+    rbomb.y = this.bombY;
+    rbomb.radius = this.bombRadius;
+    rbomb.alpha = Math.max(0, 1 - this.bombElapsed / Math.max(0.01, this.bombDuration));
+    rbomb.colorHex = this.bombColorHex;
+
+    const rhw = this.renderHackWaveScratch;
+    rhw.active = this.hackWaveActive;
+    rhw.x = this.hackWaveX;
+    rhw.y = this.hackWaveY;
+    rhw.radius = this.hackWaveRadius;
+    rhw.alpha = Math.max(0, 1 - this.hackWaveElapsed / Math.max(0.01, this.hackWaveDuration));
+
     this.renderer.render({
       stage: this.stage,
       elapsed: this.elapsed,
@@ -2951,41 +3037,15 @@ export class DanmakuEngine {
       shakeX: this.shakeX,
       shakeY: this.shakeY,
       playerBulletAlpha: this.playerBulletAlpha,
-      player: {
-        charId: this.character.id,
-        x: this.playerX,
-        y: this.playerY,
-        vx: this.playerVx,
-        focused: this.isFocused(),
-        power: this.power,
-        invulnSec: this.invulnSec,
-        deathbombSec: this.deathbombSec,
-        hackBarrierActive: this.hackBarrierActive,
-        alive: this.playerAlive,
-        accentColor: shotProfile.accentColor,
-        optionPositions: this.getOptionPositions(),
-      },
+      player: rp,
       boss: renderBoss,
       minions: this.minions,
       enemyBullets: this.enemyBullets,
       playerBullets: this.playerBullets,
       pickups: this.pickups,
       sparks: this.sparks,
-      bomb: {
-        active: this.bombActive,
-        x: this.bombX,
-        y: this.bombY,
-        radius: this.bombRadius,
-        alpha: Math.max(0, 1 - this.bombElapsed / Math.max(0.01, this.bombDuration)),
-        colorHex: this.bombColorHex,
-      },
-      hackBypassWave: {
-        active: this.hackWaveActive,
-        x: this.hackWaveX,
-        y: this.hackWaveY,
-        radius: this.hackWaveRadius,
-        alpha: Math.max(0, 1 - this.hackWaveElapsed / Math.max(0.01, this.hackWaveDuration)),
-      },
+      bomb: rbomb,
+      hackBypassWave: rhw,
       warningLasers: this.renderWarningLasers,
       princessCageBroken: this.princessCageBroken,
     });
