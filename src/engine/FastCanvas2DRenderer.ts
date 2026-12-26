@@ -517,7 +517,7 @@ export class FastCanvas2DRenderer {
       for (let i = 0; i < lasers.length; i++) {
         const l = lasers[i];
         const css = hexToCss(l.colorHex);
-        if (l.progress < 0.72) {
+        if (l.progress < 0.74) {
           const pulse = 0.45 + 0.55 * Math.abs(Math.sin(frame.elapsed * 26 + i * 1.1));
           ctx.globalAlpha = 0.22 * pulse;
           ctx.strokeStyle = css;
@@ -538,9 +538,9 @@ export class FastCanvas2DRenderer {
           ctx.stroke();
           ctx.setLineDash([]);
         } else {
-          const beamT = Math.min(1, (l.progress - 0.72) / 0.28);
-          const env = beamT < 0.22 ? 1 : Math.max(0, 1 - (beamT - 0.22) / 0.78);
-          const w = Math.max(4, l.width) * (0.85 + 0.3 * env);
+          const beamT = Math.min(1, (l.progress - 0.74) / 0.2);
+          const env = beamT < 0.35 ? 1 : Math.max(0, 1 - (beamT - 0.35) / 0.65);
+          const w = Math.max(3.5, l.width) * (0.8 + 0.25 * env);
 
           ctx.globalAlpha = 0.34 * env;
           ctx.strokeStyle = css;

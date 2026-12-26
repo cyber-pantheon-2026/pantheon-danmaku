@@ -520,11 +520,11 @@ function patternJensenSpell1(
 }
 
 /**
- * Non-Spell 2: Rhythmic Wave-Burst Directional Spray Jet (Utsuho / Junko style!)
- * Learnable 2.15s rhythm:
- *   0.00..0.45s Telegraph charge (crystallizing directional warning arc)
- *   0.45..1.30s High-density alternating-sweep CUDA spray wave
- *   1.30..2.15s Clean recovery/weave window before next wave!
+ * Non-Spell 2: Rhythmic Wave-Burst Directional Spray Jet (Fair, Dodgeable Touhou Cadence!)
+ * Clear 2.65s rhythm with generous dodge corridors:
+ *   0.00..0.52s Telegraph charge (crystallizing directional warning arc)
+ *   0.52..0.98s Crisp 0.46s pulsed CUDA spray wave (locked sweep lane — never chases player!)
+ *   0.98..2.65s Generous 1.67s clean recovery/repositioning window before next wave!
  */
 function patternJensenNonSpell2(
   ctx: PatternContext,
@@ -532,51 +532,53 @@ function patternJensenNonSpell2(
 ): void {
   const { pool, bossX, bossY, playerX, playerY, t, prevT, rng } = ctx;
 
-  const cycleLen = 2.15;
-  const chargeEnd = 0.45;
-  const burstEnd = 1.30;
+  const cycleLen = 2.65;
+  const chargeEnd = 0.52;
+  const burstEnd = 0.98;
   const waveIdx = Math.floor(t / cycleLen);
   const prevWaveIdx = Math.floor(prevT / cycleLen);
   const localT = t - waveIdx * cycleLen;
-  const aim = aimAngle(bossX, bossY, playerX, playerY);
+  // Lock sweep anchor per wave (never actively tracks player mid-burst!)
+  const lockedBaseAim = Math.PI * 0.5 + Math.sin(waveIdx * 1.45) * 0.28;
   const sweepDir = waveIdx % 2 === 0 ? 1 : -1;
 
-  // 1) Telegraph charge at start of each wave (~0.45s visible wind-up!)
+  // 1) Telegraph charge at start of each wave (~0.52s visible wind-up!)
   if (waveIdx > prevWaveIdx || (prevT <= 0 && t > 0)) {
-    const warnN = scaledCount(5, s.density, 3);
-    const startAng = aim - sweepDir * 0.28;
+    const warnN = scaledCount(4, s.density, 3);
+    const startAng = lockedBaseAim - sweepDir * 0.24;
     for (let i = 0; i < warnN; i++) {
       const frac = warnN <= 1 ? 0 : (i / (warnN - 1)) - 0.5;
-      const a = startAng + frac * 0.42;
+      const a = startAng + frac * 0.36;
       pool.spawnPolar(
         bossX + Math.cos(a) * 34,
         bossY + Math.sin(a) * 34,
-        175 * s.speed,
+        162 * s.speed,
         a,
-        5.6,
+        5.4,
         'ring',
         'gold',
-        { delay: 0.42 },
+        { delay: 0.48 },
       );
     }
   }
 
-  // 2) Active High-Density Spray Burst Wave (~0.85s) with rhythmic alternating sweep
+  // 2) Shortened Crisp Pulsed Spray Burst (~0.46s) with wide pulse spacing & clear dodge lanes!
   if (localT >= chargeEnd && localT < burstEnd) {
-    const jetTick = tickCount(prevT, t, 0.056 / s.fireRate);
+    const jetTick = tickCount(prevT, t, 0.095 / s.fireRate);
     if (jetTick >= 0) {
       const burstProgress = (localT - chargeEnd) / (burstEnd - chargeEnd); // 0..1
-      const sweepCenter = aim + sweepDir * (-0.3 + burstProgress * 0.6);
-      const burstCount = scaledCount(4, s.density, 2);
+      const sweepCenter = lockedBaseAim + sweepDir * (-0.24 + burstProgress * 0.48);
+      const burstCount = scaledCount(3, s.density, 2);
       for (let i = 0; i < burstCount; i++) {
-        const ang = sweepCenter + (rng() - 0.5) * 0.28;
-        const spd = (140 + rng() * 155) * s.speed;
+        const laneOff = burstCount <= 1 ? 0 : ((i / (burstCount - 1)) - 0.5) * 0.18;
+        const ang = sweepCenter + laneOff + (rng() - 0.5) * 0.08;
+        const spd = (152 + rng() * 64) * s.speed;
         const shape = SPRAY_SHAPES[Math.floor(rng() * SPRAY_SHAPES.length)];
         const color = JENSEN_SPRAY_COLORS[Math.floor(rng() * JENSEN_SPRAY_COLORS.length)];
-        const rad = 4.6 + rng() * 3.0;
+        const rad = 4.4 + rng() * 1.8;
         pool.spawnPolar(
-          bossX + (rng() - 0.5) * 14,
-          bossY + (rng() - 0.5) * 14,
+          bossX + (rng() - 0.5) * 10,
+          bossY + (rng() - 0.5) * 10,
           spd,
           ang,
           rad,
@@ -589,18 +591,19 @@ function patternJensenNonSpell2(
   }
 
   // 3) Rhythmic expanding emerald/cyan anchor rings marking the recovery beat
-  const ringTick = tickCount(prevT, t, 1.075 / s.fireRate);
+  const ringTick = tickCount(prevT, t, 1.325 / s.fireRate);
   if (ringTick >= 0) {
-    const count = scaledCount(12, s.density, 8);
+    const count = scaledCount(10, s.density, 7);
     const isEven = ringTick % 2 === 0;
+    const aim = aimAngle(bossX, bossY, playerX, playerY);
     emitRing(
       pool,
       bossX,
       bossY,
       count,
-      (isEven ? 138 : 112) * s.speed,
-      t * 0.72 + (isEven ? 0 : Math.PI / count),
-      5.2,
+      (isEven ? 132 : 108) * s.speed,
+      aim + (isEven ? Math.PI / count : 0),
+      5.0,
       isEven ? 'ring' : 'rice',
       isEven ? 'green' : 'cyan',
     );
@@ -630,16 +633,16 @@ function patternJensenSpell2(
     }
   }
 
-  // Warning-telegraphed emerald laser bursts (radial + aimed flanking beams)
-  const laserTick = tickCount(prevT, t, 2.35 / Math.sqrt(s.fireRate));
+  // Warning-telegraphed emerald laser bursts (wider wave spacing & generous safe gaps!)
+  const laserTick = tickCount(prevT, t, 2.95 / Math.sqrt(s.fireRate));
   if (laserTick >= 0) {
     const aim = aimAngle(bossX, bossY, playerX, playerY);
-    const beamCount = s.density >= 1.4 ? 6 : 4;
-    const spread = Math.PI * 0.85;
-    const start = aim - spread * 0.5 + (laserTick % 2 === 0 ? 0.08 : -0.08);
+    const beamCount = s.density >= 1.5 ? 5 : 3;
+    const spread = Math.PI * 0.96;
+    const start = aim - spread * 0.5 + (laserTick % 2 === 0 ? 0.14 : -0.14);
     const step = spread / Math.max(1, beamCount - 1);
     for (let i = 0; i < beamCount; i++) {
-      emitLaserRay(ctx, bossX, bossY, start + i * step, 0x3be87a, 11, 1.32);
+      emitLaserRay(ctx, bossX, bossY, start + i * step, 0x3be87a, 9, 1.22);
     }
   }
 
@@ -856,25 +859,25 @@ function patternZuckSpell2(
     );
   }
 
-  // Warning-telegraphed cyan cross-lasers locking VR cage slices
-  const laserTick = tickCount(prevT, t, 2.55 / Math.sqrt(s.fireRate));
+  // Warning-telegraphed cyan cross-lasers with wider safe lanes & spacing
+  const laserTick = tickCount(prevT, t, 3.15 / Math.sqrt(s.fireRate));
   if (laserTick >= 0) {
     const aim = aimAngle(bossX, bossY, playerX, playerY);
-    const pairs = s.density >= 1.45 ? 3 : 2;
+    const pairs = s.density >= 1.5 ? 3 : 2;
     for (let i = 0; i < pairs; i++) {
-      const ang = aim + (i - (pairs - 1) * 0.5) * 0.54;
-      emitLaserRay(ctx, bossX, bossY, ang, 0x2ef0ff, 11, 1.35);
+      const ang = aim + (i - (pairs - 1) * 0.5) * 0.68;
+      emitLaserRay(ctx, bossX, bossY, ang, 0x2ef0ff, 9, 1.24);
     }
-    const crossY = Math.max(220, Math.min(PLAYFIELD_HEIGHT - 120, playerY - 68 + (laserTick % 2) * 136));
+    const crossY = Math.max(220, Math.min(PLAYFIELD_HEIGHT - 120, playerY - 76 + (laserTick % 2) * 152));
     const fromLeft = laserTick % 2 === 0;
     ctx.emitWarningLaser?.(
       fromLeft ? 0 : PLAYFIELD_WIDTH,
-      crossY - 45,
+      crossY - 38,
       fromLeft ? PLAYFIELD_WIDTH : 0,
-      crossY + 45,
+      crossY + 38,
       0x60a5fa,
-      10,
-      1.42,
+      9,
+      1.28,
     );
   }
 }
@@ -928,62 +931,64 @@ function patternElonNonSpell1(
 
 /**
  * Spell 1: Raptor Orbital Barrage
- * Rhythmic Wave-Burst Raptor Thruster Spray Jet:
- *   0.00..0.45s Ignition telegraph arc (gold/orange crystallizing charge!)
- *   0.45..1.30s High-density sweeping Raptor thruster spray wave (alternating sweep direction)
- *   1.30..2.15s Clear recovery gap so players can read the cadence and weave cleanly!
+ * Fair Rhythmic Wave-Burst Raptor Thruster Spray Jet:
+ *   0.00..0.52s Ignition telegraph arc (gold/orange crystallizing charge!)
+ *   0.52..0.98s Shortened 0.46s pulsed Raptor thruster wave (locked sweep lane — wide safe escape!)
+ *   0.98..2.65s Generous 1.67s clean recovery gap so players weave smoothly!
  */
 function patternElonSpell1(
   ctx: PatternContext,
   s: DifficultyPatternScale,
 ): void {
-  const { pool, bossX, bossY, playerX, playerY, t, prevT, rng } = ctx;
+  const { pool, bossX, bossY, t, prevT, rng } = ctx;
 
-  const cycleLen = 2.15;
-  const chargeEnd = 0.45;
-  const burstEnd = 1.30;
+  const cycleLen = 2.65;
+  const chargeEnd = 0.52;
+  const burstEnd = 0.98;
   const waveIdx = Math.floor(t / cycleLen);
   const prevWaveIdx = Math.floor(prevT / cycleLen);
   const localT = t - waveIdx * cycleLen;
-  const aim = aimAngle(bossX, bossY, playerX, playerY);
+  // Lock sweep anchor per wave so spray never unfairly tracks player mid-burst
+  const lockedBaseAim = Math.PI * 0.5 + Math.sin(waveIdx * 1.35) * 0.24;
   const sweepDir = waveIdx % 2 === 0 ? 1 : -1;
 
-  // 1) Ignition Telegraph Charge (~0.45s wind-up before Raptor jet ignites!)
+  // 1) Ignition Telegraph Charge (~0.52s wind-up before Raptor jet ignites!)
   if (waveIdx > prevWaveIdx || (prevT <= 0 && t > 0)) {
-    const startAng = aim - sweepDir * 0.34;
-    const warnN = scaledCount(6, s.density, 4);
+    const startAng = lockedBaseAim - sweepDir * 0.28;
+    const warnN = scaledCount(5, s.density, 3);
     for (let i = 0; i < warnN; i++) {
       const frac = warnN <= 1 ? 0 : (i / (warnN - 1)) - 0.5;
-      const a = startAng + frac * 0.48;
+      const a = startAng + frac * 0.4;
       pool.spawnPolar(
         bossX + Math.cos(a) * 38,
         bossY + Math.sin(a) * 38,
-        188 * s.speed,
+        172 * s.speed,
         a,
-        6.0,
+        5.6,
         'star',
         'gold',
-        { delay: 0.44, spin: 3.8 },
+        { delay: 0.48, spin: 3.8 },
       );
     }
   }
 
-  // 2) Active High-Density Raptor Thruster Spray Wave (~0.85s) -> followed by 0.85s clean gap!
+  // 2) Shortened Pulsed Raptor Thruster Spray Wave (~0.46s) -> followed by 1.67s clean gap!
   if (localT >= chargeEnd && localT < burstEnd) {
-    const jetTick = tickCount(prevT, t, 0.052 / s.fireRate);
+    const jetTick = tickCount(prevT, t, 0.095 / s.fireRate);
     if (jetTick >= 0) {
       const burstProgress = (localT - chargeEnd) / (burstEnd - chargeEnd);
-      const sweepCenter = aim + sweepDir * (-0.38 + burstProgress * 0.76);
-      const sparks = scaledCount(4, s.density, 2);
+      const sweepCenter = lockedBaseAim + sweepDir * (-0.28 + burstProgress * 0.56);
+      const sparks = scaledCount(3, s.density, 2);
       for (let i = 0; i < sparks; i++) {
-        const ang = sweepCenter + (rng() - 0.5) * 0.32;
-        const spd = (140 + rng() * 158) * s.speed;
+        const laneOff = sparks <= 1 ? 0 : ((i / (sparks - 1)) - 0.5) * 0.2;
+        const ang = sweepCenter + laneOff + (rng() - 0.5) * 0.08;
+        const spd = (152 + rng() * 68) * s.speed;
         const shape = SPRAY_SHAPES[Math.floor(rng() * SPRAY_SHAPES.length)];
         const color = ELON_SPRAY_COLORS[Math.floor(rng() * ELON_SPRAY_COLORS.length)];
-        const rad = 4.6 + rng() * 3.1;
+        const rad = 4.4 + rng() * 1.9;
         pool.spawnPolar(
-          bossX + (rng() - 0.5) * 18,
-          bossY + (rng() - 0.5) * 14,
+          bossX + (rng() - 0.5) * 12,
+          bossY + (rng() - 0.5) * 10,
           spd,
           ang,
           rad,
@@ -995,21 +1000,21 @@ function patternElonSpell1(
     }
   }
 
-  // Side-sweeping thruster fans from left & right launchpad towers (timed cleanly during gaps)
-  const sweepTick = tickCount(prevT, t, 0.96 / s.fireRate);
+  // Side-sweeping thruster fans from left & right launchpad towers (wider cadence during recovery gaps)
+  const sweepTick = tickCount(prevT, t, 1.32 / s.fireRate);
   if (sweepTick >= 0) {
-    const sweep = Math.sin(t * 1.45) * 0.36;
-    const fanN = scaledCount(4, s.density, 3);
-    emitFan(pool, 26, 130, fanN, 0.48, 166 * s.speed, Math.PI * 0.28 + sweep, 5.2, 'kunai', 'red');
+    const sweep = Math.sin(t * 1.35) * 0.34;
+    const fanN = scaledCount(3, s.density, 2);
+    emitFan(pool, 26, 130, fanN, 0.52, 156 * s.speed, Math.PI * 0.28 + sweep, 5.0, 'kunai', 'red');
     emitFan(
       pool,
       PLAYFIELD_WIDTH - 26,
       130,
       fanN,
-      0.48,
-      166 * s.speed,
+      0.52,
+      156 * s.speed,
       Math.PI * 0.72 - sweep,
-      5.2,
+      5.0,
       'kunai',
       'red',
     );
@@ -1081,10 +1086,10 @@ function patternElonSpell2(
 ): void {
   const { pool, bossX, bossY, t, prevT } = ctx;
 
-  // Warning-telegraphed diagonal X-lasers sweeping across the arena
-  const xLaserTick = tickCount(prevT, t, 2.05 / Math.sqrt(s.fireRate));
+  // Warning-telegraphed diagonal X-lasers with wider wave intervals & clean safe quadrants
+  const xLaserTick = tickCount(prevT, t, 2.65 / Math.sqrt(s.fireRate));
   if (xLaserTick >= 0) {
-    const tilt = Math.sin(xLaserTick * 0.9) * 0.18;
+    const tilt = Math.sin(xLaserTick * 0.9) * 0.16;
     const baseDiags = [
       Math.PI * 0.25 + tilt,
       Math.PI * 0.75 - tilt,
@@ -1098,15 +1103,15 @@ function patternElonSpell2(
         bossY,
         baseDiags[i],
         i % 2 === 0 ? 0xff8c2b : 0x38bdf8,
-        12,
-        1.32,
+        9,
+        1.22,
       );
     }
-    // Corner-to-corner Hyperloop X-cross on alternating volleys
-    if (xLaserTick % 2 === 1) {
-      const yShift = (xLaserTick % 4 === 1 ? -40 : 40);
-      ctx.emitWarningLaser?.(0, 120 + yShift, PLAYFIELD_WIDTH, PLAYFIELD_HEIGHT - 80 + yShift, 0xff3b5c, 10, 1.38);
-      ctx.emitWarningLaser?.(PLAYFIELD_WIDTH, 120 + yShift, 0, PLAYFIELD_HEIGHT - 80 + yShift, 0xff3b5c, 10, 1.38);
+    // Corner-to-corner Hyperloop X-cross on every 3rd volley (never overlaps immediately!)
+    if (xLaserTick % 3 === 2) {
+      const yShift = (xLaserTick % 2 === 0 ? -44 : 44);
+      ctx.emitWarningLaser?.(0, 120 + yShift, PLAYFIELD_WIDTH, PLAYFIELD_HEIGHT - 80 + yShift, 0xff3b5c, 9, 1.26);
+      ctx.emitWarningLaser?.(PLAYFIELD_WIDTH, 120 + yShift, 0, PLAYFIELD_HEIGHT - 80 + yShift, 0xff3b5c, 9, 1.26);
     }
   }
 
@@ -1306,24 +1311,24 @@ function patternSamSpell2(
     }
   }
 
-  // Warning-telegraphed vertical context purge beams with guaranteed safe lanes
-  const purgeTick = tickCount(prevT, t, 1.95 / Math.sqrt(s.fireRate));
+  // Warning-telegraphed vertical context purge beams with wide guaranteed safe lanes (>110px gaps!)
+  const purgeTick = tickCount(prevT, t, 2.55 / Math.sqrt(s.fireRate));
   if (purgeTick >= 0) {
-    const beamCount = s.density >= 1.5 ? 5 : 4;
-    const margin = 52;
+    const beamCount = s.density >= 1.55 ? 4 : 3;
+    const margin = 64;
     const span = PLAYFIELD_WIDTH - margin * 2;
     const shift = (purgeTick % 2) * (span / (beamCount * 2));
     for (let i = 0; i < beamCount; i++) {
       const bx = margin + (i * span) / Math.max(1, beamCount - 1) + (shift - span / (beamCount * 4));
-      const clampedX = Math.max(36, Math.min(PLAYFIELD_WIDTH - 36, bx));
+      const clampedX = Math.max(44, Math.min(PLAYFIELD_WIDTH - 44, bx));
       ctx.emitWarningLaser?.(
         clampedX,
         0,
         clampedX,
         PLAYFIELD_HEIGHT,
         i % 2 === 0 ? 0x38bdf8 : 0xc084fc,
-        12,
-        1.38,
+        9,
+        1.24,
       );
     }
   }
@@ -1592,17 +1597,17 @@ function patternDarioSpell2(
     );
   }
 
-  // 2) Stained-Glass Cathedral Radial Warning Lasers (rose-window fan)
-  const laserTick = tickCount(prevT, t, (isEscalated ? 1.85 : 2.1) / Math.sqrt(s.fireRate));
+  // 2) Stained-Glass Cathedral Radial Warning Lasers (wider angular pockets & wave spacing!)
+  const laserTick = tickCount(prevT, t, (isEscalated ? 2.45 : 2.75) / Math.sqrt(s.fireRate));
   if (laserTick >= 0) {
-    const rays = s.density >= 1.45 ? (isEscalated ? 8 : 7) : isEscalated ? 6 : 5;
+    const rays = s.density >= 1.5 ? (isEscalated ? 6 : 5) : isEscalated ? 5 : 4;
     const baseAim = Math.PI * 0.5 + Math.sin(laserTick * 0.85) * 0.34;
     const spread = Math.PI * 1.18;
     const start = baseAim - spread * 0.5;
     const step = spread / Math.max(1, rays - 1);
     for (let i = 0; i < rays; i++) {
       const hex = i % 3 === 0 ? 0xf43f5e : i % 3 === 1 ? 0xffd84a : 0xb26bff;
-      emitLaserRay(ctx, bossX, bossY, start + i * step, hex, 12, 1.32);
+      emitLaserRay(ctx, bossX, bossY, start + i * step, hex, 9, 1.22);
     }
   }
 
@@ -1669,23 +1674,23 @@ function patternDarioSpell3(
   ctx: PatternContext,
   s: DifficultyPatternScale,
 ): void {
-  const { pool, bossX, bossY, playerX, playerY, t, prevT, hpRatio, rng } = ctx;
+  const { pool, bossX, bossY, t, prevT, hpRatio, rng } = ctx;
   const isDesperation = hpRatio < 0.35;
   const isMidLift = hpRatio < 0.68;
 
-  // 1) Sacred Judgement Light Pillars (vertical warning-telegraphed golden-amethyst corridors!)
-  const pillarInterval = isDesperation ? 1.72 : isMidLift ? 2.15 : 2.48;
+  // 1) Sacred Judgement Light Pillars (wide fair dodge lanes & generous cadence!)
+  const pillarInterval = isDesperation ? 2.35 : isMidLift ? 2.75 : 3.05;
   const pillarTick = tickCount(prevT, t, pillarInterval / Math.sqrt(s.fireRate));
   if (pillarTick >= 0) {
-    const pillarCount = isDesperation || s.density >= 1.48 ? 5 : 4;
-    const margin = 58;
+    const pillarCount = isDesperation || s.density >= 1.5 ? 4 : 3;
+    const margin = 64;
     const span = PLAYFIELD_WIDTH - margin * 2;
     const laneWidth = span / Math.max(1, pillarCount - 1);
-    const halfShift = (pillarTick % 2 === 0 ? -0.22 : 0.22) * laneWidth;
+    const halfShift = (pillarTick % 2 === 0 ? -0.2 : 0.2) * laneWidth;
     for (let i = 0; i < pillarCount; i++) {
       const px = Math.max(
-        40,
-        Math.min(PLAYFIELD_WIDTH - 40, margin + i * laneWidth + halfShift),
+        46,
+        Math.min(PLAYFIELD_WIDTH - 46, margin + i * laneWidth + halfShift),
       );
       const colorHex = (i + pillarTick) % 2 === 0 ? 0xffd84a : 0xb26bff;
       ctx.emitWarningLaser?.(
@@ -1694,8 +1699,8 @@ function patternDarioSpell3(
         px,
         PLAYFIELD_HEIGHT,
         colorHex,
-        isDesperation ? 14 : 12,
-        isDesperation ? 1.28 : 1.44,
+        isDesperation ? 10 : 9,
+        isDesperation ? 1.18 : 1.28,
       );
     }
   }
@@ -1819,31 +1824,32 @@ function patternDarioSpell3(
     }
   }
 
-  // 4) Desperation Finale (< 35% HP): Rhythmic Wave-Burst Golden-Amethyst Starlight Spray
-  //    (0.45s telegraph -> 0.85s sweeping starlight burst -> 0.85s clean gap!)
+  // 4) Desperation Finale (< 35% HP): Shortened Wave-Burst Golden-Amethyst Starlight Spray
+  //    (0.52s telegraph -> 0.46s pulsed burst -> 1.67s clean recovery gap!)
   if (isDesperation) {
-    const cycleLen = 2.15;
+    const cycleLen = 2.65;
     const waveIdx = Math.floor(t / cycleLen);
     const localT = t - waveIdx * cycleLen;
-    if (localT >= 0.45 && localT < 1.30) {
-      const sprayTick = tickCount(prevT, t, 0.068 / s.fireRate);
+    if (localT >= 0.52 && localT < 0.98) {
+      const sprayTick = tickCount(prevT, t, 0.105 / s.fireRate);
       if (sprayTick >= 0) {
-        const aim = aimAngle(bossX, bossY - 12, playerX, playerY);
+        const lockedAim = Math.PI * 0.5 + Math.sin(waveIdx * 1.4) * 0.26;
         const dir = waveIdx % 2 === 0 ? 1 : -1;
-        const p = (localT - 0.45) / 0.85;
-        const sweep = aim + dir * (-0.42 + p * 0.84);
-        const bursts = scaledCount(3, s.density, 2);
+        const p = (localT - 0.52) / 0.46;
+        const sweep = lockedAim + dir * (-0.28 + p * 0.56);
+        const bursts = scaledCount(2, s.density, 2);
         for (let i = 0; i < bursts; i++) {
-          const ang = sweep + (rng() - 0.5) * 0.26;
-          const spd = (145 + rng() * 115) * s.speed;
+          const laneOff = bursts <= 1 ? 0 : ((i / (bursts - 1)) - 0.5) * 0.18;
+          const ang = sweep + laneOff + (rng() - 0.5) * 0.08;
+          const spd = (152 + rng() * 62) * s.speed;
           const shape: BulletShapeId = i % 2 === 0 ? 'star' : 'orb';
           const color = DARIO_SPRAY_COLORS[Math.floor(rng() * DARIO_SPRAY_COLORS.length)];
           pool.spawnPolar(
-            bossX + (rng() - 0.5) * 16,
+            bossX + (rng() - 0.5) * 12,
             bossY - 12,
             spd,
             ang,
-            4.7 + rng() * 2.1,
+            4.5 + rng() * 1.6,
             shape,
             color,
             shape === 'star' ? { spin: 3.4 } : undefined,

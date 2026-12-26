@@ -3054,17 +3054,17 @@ export class PixiDanmakuRenderer {
       core.rotation = ang;
       core.width = len;
 
-      if (laser.progress < 0.72) {
-        const t = Math.max(0, laser.progress / 0.72);
+      if (laser.progress < 0.74) {
+        const t = Math.max(0, laser.progress / 0.74);
         const pulse = 0.45 + 0.55 * Math.abs(Math.sin(frame.elapsed * 26 + i * 1.1));
         outer.height = Math.max(3, laser.width * 0.45);
         outer.alpha = (0.28 + 0.25 * t) * pulse;
         core.height = 1.4;
         core.alpha = (0.3 + 0.55 * t) * pulse;
       } else {
-        const beamT = Math.min(1, (laser.progress - 0.72) / 0.28);
-        const env = beamT < 0.22 ? 1 : Math.max(0, 1 - (beamT - 0.22) / 0.78);
-        const w = Math.max(4, laser.width) * (0.85 + 0.3 * env);
+        const beamT = Math.min(1, (laser.progress - 0.74) / 0.2);
+        const env = beamT < 0.35 ? 1 : Math.max(0, 1 - (beamT - 0.35) / 0.65);
+        const w = Math.max(3.5, laser.width) * (0.8 + 0.25 * env);
         outer.height = w * 1.65;
         outer.alpha = 0.78 * env;
         core.height = Math.max(2, w * 0.48);

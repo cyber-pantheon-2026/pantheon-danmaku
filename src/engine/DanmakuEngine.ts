@@ -1896,21 +1896,21 @@ export class DanmakuEngine {
     const aim = Math.atan2(this.playerY - m.y, this.playerX - m.x);
 
     if (m.kind === 'sniper') {
-      // Aimed crisp needle fairy: stacked high-speed aimed needle burst
+      // Aimed crisp needle fairy: fair spaced needle burst (never undodgeable wall!)
       const stack =
         this.difficulty === 'easy'
           ? 2
           : this.difficulty === 'lunatic'
-            ? 4
-            : 3;
-      const baseSpeed = 205 * scale.speed;
+            ? 3
+            : 2;
+      const baseSpeed = 185 * scale.speed;
       for (let k = 0; k < stack; k++) {
         this.enemyBullets.spawnPolar(
           m.x,
           m.y,
-          baseSpeed + k * 24 * scale.speed,
+          baseSpeed + k * 28 * scale.speed,
           aim,
-          4.8,
+          4.5,
           'needle',
           m.bulletColor,
           { flags: BULLET_FLAG_ALIGN_VEL },
@@ -2386,29 +2386,29 @@ export class DanmakuEngine {
 
       const progress = laser.elapsed / laser.duration;
 
-      // At 0.72 progress, discharge a crisp high-speed needle volley along the laser vector
-      if (!laser.fired && progress >= 0.72) {
+      // At 0.74 progress, discharge a compact 2-needle pulse along the laser vector (no clutter wall!)
+      if (!laser.fired && progress >= 0.74) {
         laser.fired = true;
         const ang = Math.atan2(laser.y2 - laser.y1, laser.x2 - laser.x1);
         const col = mapHexToBulletColor(laser.colorHex);
         const muzzleX = Math.max(4, Math.min(PLAYFIELD_WIDTH - 4, laser.x1));
         const muzzleY = Math.max(4, Math.min(PLAYFIELD_HEIGHT - 4, laser.y1));
-        for (let k = 0; k < 4; k++) {
+        for (let k = 0; k < 2; k++) {
           this.enemyBullets.spawnPolar(
-            muzzleX + Math.cos(ang) * (k * 14),
-            muzzleY + Math.sin(ang) * (k * 14),
-            440 + k * 55,
+            muzzleX + Math.cos(ang) * (k * 18),
+            muzzleY + Math.sin(ang) * (k * 18),
+            360 + k * 55,
             ang,
-            4.6,
+            4.2,
             'needle',
             col,
           );
         }
-        this.spawnBurstSparks(muzzleX, muzzleY, 5, col);
+        this.spawnBurstSparks(muzzleX, muzzleY, 4, col);
       }
 
-      // Active lethal beam flash check during 0.72..0.95 progress
-      if (progress >= 0.72 && progress <= 0.95) {
+      // Shortened lethal beam flash window (0.74..0.88 progress = ~40% shorter area lockdown!)
+      if (progress >= 0.74 && progress <= 0.88) {
         const distSq = pointToSegmentDistSq(
           px,
           py,
@@ -2418,7 +2418,7 @@ export class DanmakuEngine {
           laser.y2,
         );
         if (canHitPlayer) {
-          const hitR = PLAYER_HITBOX_R + Math.max(3, laser.width * 0.34);
+          const hitR = PLAYER_HITBOX_R + Math.max(2.2, laser.width * 0.24);
           if (distSq <= hitR * hitR) {
             canHitPlayer = false;
             this.onPlayerHit();
