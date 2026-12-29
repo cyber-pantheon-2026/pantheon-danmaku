@@ -140,9 +140,10 @@ export const PracticeModal: React.FC<PracticeModalProps> = ({
           </div>
 
           <div className="dk-practice-stage-list">
-            {DANMAKU_STAGES.map((stage) => {
-              const unlocked = stage.index <= highestStageReached;
-              const active = selectedStage === stage.index;
+            {DANMAKU_STAGES.filter((s) => !s.isExStage).map((stage) => {
+              const stageIdx = stage.index as 1 | 2 | 3 | 4 | 5;
+              const unlocked = stageIdx <= highestStageReached;
+              const active = selectedStage === stageIdx;
               return (
                 <button
                   key={stage.id}
@@ -154,7 +155,7 @@ export const PracticeModal: React.FC<PracticeModalProps> = ({
                   onClick={() => {
                     if (!unlocked) return;
                     onUiClick?.();
-                    setSelectedStage(stage.index);
+                    setSelectedStage(stageIdx);
                   }}
                 >
                   <div className="dk-practice-stage-row__num">

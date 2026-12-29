@@ -23,6 +23,7 @@ import type {
   RenderWarningLaser,
   ReplayInputEvent,
   ShotTypeId,
+  StageNumber,
   StageWaveDef,
 } from '../types/danmaku';
 import {
@@ -142,6 +143,7 @@ export interface DanmakuRunEndResult {
   score: number;
   cleared: boolean;
   capturedSpells: string[];
+  isExtra?: boolean;
 }
 
 export interface DanmakuEngineOptions {
@@ -151,7 +153,7 @@ export interface DanmakuEngineOptions {
   shotType: ShotTypeId;
   difficulty: DifficultyId;
   mode?: DanmakuRunMode;
-  startStage?: 1 | 2 | 3 | 4 | 5;
+  startStage?: StageNumber;
   replay?: DanmakuReplayRecord | null;
   hiScore?: number;
   autoFire?: boolean;
@@ -205,7 +207,8 @@ export interface DanmakuDebugApi {
   };
   triggerBomb: () => boolean;
   defeatCurrentPhase: () => void;
-  jumpStage: (idx: 1 | 2 | 3 | 4 | 5) => void;
+  jumpStage: (idx: StageNumber) => void;
+  jumpToPhase: (phaseIdx: number) => void;
   setInvincible: (enabled: boolean) => void;
   getPhaseCount: () => number;
   getBossShowcaseStats: () => BossShowcaseStats;
@@ -276,7 +279,7 @@ export class DanmakuEngine {
   private readonly shotType: ShotTypeId;
   private readonly difficulty: DifficultyId;
   private readonly mode: DanmakuRunMode;
-  private readonly startStage: 1 | 2 | 3 | 4 | 5;
+  private readonly startStage: StageNumber;
   private readonly replayRecord: DanmakuReplayRecord | null;
   private readonly runSeed: number;
   private readonly renderer: PixiDanmakuRenderer;
@@ -485,9 +488,9 @@ export class DanmakuEngine {
         : (options.startStage ?? 1);
     this.startStage = Math.max(
       1,
-      Math.min(5, Math.floor(rawStartStage)),
-    ) as 1 | 2 | 3 | 4 | 5;
-    this.highestStageReachedThisRun = this.startStage;
+      Math.min(6, Math.floor(rawStartStage)),
+    ) as StageNumber;
+    this.highestStageReachedThisRun = Math.min(5, this.startStage) as 1 | 2 | 3 | 4 | 5;
 
     this.runSeed =
       this.mode === 'replay' && this.replayRecord
@@ -597,7 +600,7 @@ export class DanmakuEngine {
       characterId: this.character.id,
       shotType: this.shotType,
       difficulty: this.difficulty,
-      stageStart: this.startStage,
+      stageStart: Math.min(5, this.startStage) as 1 | 2 | 3 | 4 | 5,
       stageReached: this.highestStageReachedThisRun,
       score: this.score,
       cleared: this.status === 'victory',
@@ -741,7 +744,7 @@ export class DanmakuEngine {
   // Stage & Dialogue Lifecycle
   // ---------------------------------------------------------------------------
 
-  private beginStage(stageIndex: 1 | 2 | 3 | 4 | 5): void {
+  private beginStage(stageIndex: StageNumber): void {
     this.stage = getStageByIndex(stageIndex);
     this.stageSec = 0;
     this.spawnedWaveIndices.clear();
@@ -760,8 +763,8 @@ export class DanmakuEngine {
     this.status = 'playing';
     this.rng = mulberry32((this.runSeed ^ (stageIndex * 0x9e3779b1)) >>> 0);
 
-    if (stageIndex > this.highestStageReachedThisRun) {
-      this.highestStageReachedThisRun = stageIndex;
+    if (stageIndex <= 5 && stageIndex > this.highestStageReachedThisRun) {
+      this.highestStageReachedThisRun = stageIndex as 1 | 2 | 3 | 4 | 5;
     }
     if (this.mode === 'arcade') {
       this.options.onStageProgress?.(
@@ -840,7 +843,7 @@ export class DanmakuEngine {
       this.boss.y = 136;
       this.beginBossPhase(0);
     } else if (prevMode === 'outro') {
-      if (this.mode === 'practice') {
+      if (this.mode === 'practice' || this.mode === 'extra' || this.stage.isExStage) {
         this.triggerVictory();
       } else if (this.stage.index < 5) {
         this.status = 'stage_clear';
@@ -884,7 +887,10 @@ export class DanmakuEngine {
         title: this.stage.bossName,
         color: this.stage.bossColor,
         accent: phase.accentColor,
-        portraitUrl: `./sprites/bosses/${this.stage.bossSpriteKey}_portrait.webp`,
+        portraitUrl:
+          this.stage.bossSpriteKey === 'dark_deepseek'
+            ? './sprites/deepseek-portrait.webp'
+            : `./sprites/bosses/${this.stage.bossSpriteKey}_portrait.webp`,
       });
     }
 
@@ -1010,8 +1016,8 @@ export class DanmakuEngine {
       this.spawnBurstSparks(PLAYFIELD_WIDTH * 0.5, 62, 36, 'cyan');
     }
 
-    if (this.stage.index > this.highestStageClearedThisRun) {
-      this.highestStageClearedThisRun = this.stage.index;
+    if (this.stage.index <= 5 && this.stage.index > this.highestStageClearedThisRun) {
+      this.highestStageClearedThisRun = this.stage.index as 0 | 1 | 2 | 3 | 4 | 5;
     }
     const nextReached = Math.min(5, this.stage.index + 1) as 1 | 2 | 3 | 4 | 5;
     if (this.mode === 'arcade' && nextReached > this.highestStageReachedThisRun) {
@@ -1027,7 +1033,7 @@ export class DanmakuEngine {
     const outroLines = getMatchupOutro(this.character.id, this.stage.bossId);
     if (outroLines.length > 0) {
       this.startDialogue('outro', outroLines);
-    } else if (this.mode === 'practice') {
+    } else if (this.mode === 'practice' || this.mode === 'extra' || this.stage.isExStage) {
       this.triggerVictory();
     } else if (this.stage.index < 5) {
       this.status = 'stage_clear';
@@ -1061,6 +1067,7 @@ export class DanmakuEngine {
       score: this.score,
       cleared,
       capturedSpells: Array.from(this.capturedSpells),
+      isExtra: this.mode === 'extra' || Boolean(this.stage.isExStage),
     });
   }
 
@@ -3342,8 +3349,23 @@ export class DanmakuEngine {
           this.completeCurrentBossPhase(true);
         }
       },
-      jumpStage: (idx: 1 | 2 | 3 | 4 | 5) => {
+      jumpStage: (idx: StageNumber) => {
         this.beginStage(idx);
+      },
+      jumpToPhase: (phaseIdx: number) => {
+        if (!this.boss) {
+          this.stageSec = this.stage.bossStartSec;
+          this.startBossEncounter();
+        }
+        if (this.dialogueMode !== 'none') {
+          this.skipDialogue();
+        }
+        if (this.boss) {
+          const clamped = Math.max(0, Math.min(this.stage.phases.length - 1, Math.floor(phaseIdx)));
+          this.enemyBullets.clear();
+          this.warningLasers.length = 0;
+          this.beginBossPhase(clamped);
+        }
       },
       setInvincible: (enabled: boolean) => {
         this.debugInvincible = Boolean(enabled);

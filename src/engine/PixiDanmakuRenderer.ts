@@ -2115,7 +2115,9 @@ export class PixiDanmakuRenderer {
           this.stageProceduralTextures.set(stage.id, fallback);
         }
         this.applyStageBackdropTexture(fallback, `proc:${stage.id}`);
-        this.requestStageWebp(stage.index);
+        if (stage.index <= 5) {
+          this.requestStageWebp(stage.index);
+        }
       }
     } else if (
       this.appliedBgKey !== `webp:${stage.index}` &&
@@ -2626,6 +2628,54 @@ export class PixiDanmakuRenderer {
         ctx.strokeStyle = '#ea580c';
         ctx.lineWidth = 3;
         ctx.stroke();
+        break;
+      }
+
+      case 'dark_deepseek': {
+        // AGI-Corrupted Dark DeepSeek Abyssal Singularity Emblem (crimson-obsidian whale sigil)
+        ctx.fillStyle = '#120312';
+        ctx.strokeStyle = '#f43f5e';
+        ctx.lineWidth = 3.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, 52, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Corrupted rotating crimson-cyan binary data arcs
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, 42, -0.4, 2.3);
+        ctx.stroke();
+        ctx.strokeStyle = '#a855f7';
+        ctx.beginPath();
+        ctx.arc(0, 0, 42, Math.PI - 0.4, Math.PI + 2.3);
+        ctx.stroke();
+
+        // Stylized Dark Abyssal Whale silhouette inside the sigil
+        ctx.fillStyle = '#1e1b4b';
+        ctx.strokeStyle = '#f43f5e';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(-26, 2);
+        ctx.quadraticCurveTo(-4, -26, 26, -2);
+        ctx.quadraticCurveTo(2, 24, -26, 8);
+        ctx.lineTo(-40, 18);
+        ctx.lineTo(-33, 4);
+        ctx.lineTo(-40, -10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Piercing crimson corrupted AGI eye
+        ctx.fillStyle = '#ff1e56';
+        ctx.beginPath();
+        ctx.arc(10, -3, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(10, -3, 2.1, 0, Math.PI * 2);
+        ctx.fill();
         break;
       }
     }

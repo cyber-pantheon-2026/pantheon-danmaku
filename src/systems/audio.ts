@@ -300,6 +300,8 @@ const STUDIO_BGM_FALLBACK_FILES: Record<string, string> = {
   stage4_boss: 'boss_ceo_showdown.mp3',
   stage5_stage: 'stage5_crimson_tower.mp3',
   stage5_boss: 'boss_final_emperor.mp3',
+  ex_stage: 'stage5_crimson_tower.mp3',
+  ex_boss: 'boss_final_emperor.mp3',
 };
 
 export function isMusicRoomTrackUnlocked(

@@ -7,15 +7,17 @@ export interface LocalizedText {
 }
 
 export type DifficultyId = 'easy' | 'normal' | 'hard' | 'lunatic';
-export type DanmakuRunMode = 'arcade' | 'practice' | 'replay';
+export type DanmakuRunMode = 'arcade' | 'practice' | 'replay' | 'extra';
 export type PlayableGirlId = 'gemini' | 'chatgpt' | 'claude';
 export type ShotTypeId = 'A' | 'B';
+export type StageNumber = 1 | 2 | 3 | 4 | 5 | 6;
 export type BossCeoId =
   | 'jensen_huang'
   | 'mark_zuckerberg'
   | 'elon_musk'
   | 'sam_altman'
-  | 'dario_amodei';
+  | 'dario_amodei'
+  | 'dark_deepseek';
 
 export type BulletShapeId =
   | 'orb'
@@ -113,8 +115,9 @@ export interface StageWaveDef {
 }
 
 export interface DanmakuStageDef {
-  index: 1 | 2 | 3 | 4 | 5;
+  index: StageNumber;
   id: string;
+  isExStage?: boolean;
   title: LocalizedText;
   subtitle: LocalizedText;
   location: LocalizedText;
@@ -129,7 +132,7 @@ export interface DanmakuStageDef {
     bgBottom: string;
     gridColor: string;
     accentGlow: string;
-    scrollStyle: 'foundry' | 'metaverse' | 'starship' | 'tower' | 'sanctuary';
+    scrollStyle: 'foundry' | 'metaverse' | 'starship' | 'tower' | 'sanctuary' | 'abyss_ex';
   };
   bgmStageId: string;
   bgmBossId: string;
@@ -239,8 +242,10 @@ export interface DanmakuSaveData {
   capturedSpells: Record<string, number>;
   /** Highest stage reached (1..5) — unlocks Practice stages, Replay, and OST tracks. */
   highestStageReached?: 1 | 2 | 3 | 4 | 5;
-  /** Highest stage cleared (0..5) — 5 unlocks full clear / victory OST & Stage 5 mastery. */
+  /** Highest stage cleared (0..5) — 5 unlocks full clear / victory OST & EX Level. */
   highestStageCleared?: 0 | 1 | 2 | 3 | 4 | 5;
+  /** Number of times the secret EX Level (Dark DeepSeek) has been cleared. */
+  exCleared?: number;
   /** Lightweight deterministic input replays (capped to latest/best 12). */
   replays?: DanmakuReplayRecord[];
   settings: {

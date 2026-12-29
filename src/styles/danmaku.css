@@ -5082,3 +5082,52 @@ input:focus-visible {
     font-size: 0.76rem;
   }
 }
+
+
+/* ==========================================================================
+   EX Super Secret Stage Button & AGI-Corrupted Dark DeepSeek Styling
+   ========================================================================== */
+.dk-touhou-menu-item--extra:not(.dk-touhou-menu-item--locked) {
+  border-color: rgba(244, 63, 94, 0.78);
+  background: linear-gradient(
+    90deg,
+    rgba(76, 5, 25, 0.86) 0%,
+    rgba(59, 7, 100, 0.78) 65%,
+    rgba(15, 23, 42, 0.72) 100%
+  );
+  box-shadow:
+    inset 0 0 0 1px rgba(251, 113, 133, 0.36),
+    0 0 22px rgba(244, 63, 94, 0.34);
+}
+.dk-touhou-menu-item--extra:not(.dk-touhou-menu-item--locked):hover,
+.dk-touhou-menu-item--extra:not(.dk-touhou-menu-item--locked).dk-touhou-menu-item--active {
+  border-color: #fb7185;
+  box-shadow:
+    inset 0 0 0 1px rgba(253, 224, 71, 0.55),
+    0 0 30px rgba(244, 63, 94, 0.58);
+}
+.dk-touhou-menu-item--extra:not(.dk-touhou-menu-item--locked) .dk-touhou-menu-label {
+  color: #ffe4e6;
+  text-shadow: 0 0 12px rgba(244, 63, 94, 0.85);
+}
+.dk-touhou-menu-item--extra:not(.dk-touhou-menu-item--locked) .dk-touhou-menu-meta {
+  color: #fda4af;
+}
+.dk-touhou-menu-item--locked {
+  opacity: 0.54;
+  cursor: not-allowed;
+  filter: grayscale(0.55);
+}
+.dk-touhou-menu-item--locked:hover {
+  transform: none;
+}
+
+.dk-dialogue-actor--corrupted img {
+  filter:
+    grayscale(0.32)
+    contrast(1.22)
+    brightness(0.8)
+    saturate(1.1)
+    drop-shadow(0 0 16px rgba(244, 63, 94, 0.95))
+    drop-shadow(0 0 38px rgba(168, 85, 247, 0.65));
+}

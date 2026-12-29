@@ -13,6 +13,7 @@ const BOSS_GLYPHS: Record<BossCeoId, string> = {
   elon_musk: '✕',
   sam_altman: '◎',
   dario_amodei: '⚖',
+  dark_deepseek: '🐋',
 };
 
 export interface DialogueOverlayProps {
@@ -86,7 +87,7 @@ export const DialogueOverlay = memo(function DialogueOverlay({
         <div
           className={`dk-dialogue-actor ${
             rightActive ? 'dk-dialogue-actor--active' : 'dk-dialogue-actor--dim'
-          }`}
+          } ${bossId === 'dark_deepseek' && !isPrincess ? 'dk-dialogue-actor--corrupted' : ''}`}
           style={
             {
               '--boss-color': bossColor,

@@ -12,6 +12,7 @@ import type {
 import { useI18n } from '../i18n/I18nContext';
 import { DIFFICULTIES, DIFFICULTY_ORDER } from '../data/stages';
 import { PRINCESS_DEEPSEEK } from '../data/characters';
+import { isExStageUnlocked } from '../systems/save';
 import { PracticeModal } from './PracticeModal';
 import { ReplayModal } from './ReplayModal';
 import {
@@ -30,7 +31,7 @@ import {
 
 type TitleFlowStep = 'menu' | 'select_char' | 'select_shot' | 'select_diff';
 type TitleModalId = null | 'practice' | 'replay' | 'music' | 'options';
-type MenuItemId = 'start' | 'practice' | 'replay' | 'music' | 'options';
+type MenuItemId = 'start' | 'extra' | 'practice' | 'replay' | 'music' | 'options';
 
 const LOCALE_OPTIONS: Array<{ id: Locale; label: string }> = [
   { id: 'zh-TW', label: '繁中' },
@@ -68,6 +69,10 @@ export interface TitleMenuProps {
     shotType: ShotTypeId;
     difficulty: DifficultyId;
   }) => void;
+  onStartExtra: (config: {
+    characterId: PlayableGirlId;
+    shotType: ShotTypeId;
+  }) => void;
   onStartPractice: (config: {
     stage: 1 | 2 | 3 | 4 | 5;
     characterId: PlayableGirlId;
@@ -93,6 +98,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
   onUpdateSettings,
   onOpenCloudModal,
   onStartArcade,
+  onStartExtra,
   onStartPractice,
   onStartReplay,
   onDeleteReplay,
@@ -103,11 +109,16 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
   const [bgUrl, setBgUrl] = useState<string>(DEFAULT_TITLE_BG);
   const [bgFailed, setBgFailed] = useState<boolean>(false);
   const [flowStep, setFlowStep] = useState<TitleFlowStep>('menu');
+  const [flowIntent, setFlowIntent] = useState<'arcade' | 'extra'>('arcade');
   const [activeModal, setActiveModal] = useState<TitleModalId>(null);
   const [menuIndex, setMenuIndex] = useState<number>(0);
 
   const highestStageReached = (save.highestStageReached ?? 1) as 1 | 2 | 3 | 4 | 5;
   const highestStageCleared = (save.highestStageCleared ?? 0) as 0 | 1 | 2 | 3 | 4 | 5;
+  const exUnlockedByQuery =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('ex') === '1';
+  const exUnlocked = isExStageUnlocked(save) || exUnlockedByQuery;
   const replays = save.replays ?? [];
   const unlockedOstCount = countUnlockedOstTracks(
     highestStageReached,
@@ -140,6 +151,8 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
     label: LocalizedText;
     enSub: string;
     meta: string;
+    locked?: boolean;
+    isExtra?: boolean;
   }> = [
     {
       id: 'start',
@@ -154,6 +167,28 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
         en: '5-Stage Arcade',
         ja: '全5面アーケード',
       }),
+    },
+    {
+      id: 'extra',
+      label: {
+        'zh-TW': exUnlocked ? 'EX 隱藏關' : 'EX 隱藏關（未解鎖）',
+        en: exUnlocked ? 'EX Level' : 'EX Level (Locked)',
+        ja: exUnlocked ? 'EX 隠しステージ' : 'EX ステージ（未解放）',
+      },
+      enSub: 'EX LEVEL · DARK DEEPSEEK',
+      meta: exUnlocked
+        ? pick({
+            'zh-TW': '✦ AGI 暴走・黑化深淵',
+            en: '✦ Corrupted AGI Boss',
+            ja: '✦ 暴走AGI・闇深淵',
+          })
+        : pick({
+            'zh-TW': '🔒 通關任一難度解鎖',
+            en: '🔒 Clear Any Difficulty',
+            ja: '🔒 いずれかの難易度クリアで解放',
+          }),
+      locked: !exUnlocked,
+      isExtra: true,
     },
     {
       id: 'practice',
@@ -207,8 +242,13 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
 
   const activateMenuItem = useCallback(
     (id: MenuItemId) => {
+      if (id === 'extra' && !exUnlocked) return;
       onUiClick?.();
       if (id === 'start') {
+        setFlowIntent('arcade');
+        setFlowStep('select_char');
+      } else if (id === 'extra') {
+        setFlowIntent('extra');
         setFlowStep('select_char');
       } else if (id === 'practice') {
         setActiveModal('practice');
@@ -220,7 +260,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
         setActiveModal('options');
       }
     },
-    [onUiClick],
+    [exUnlocked, onUiClick],
   );
 
   const handlePickCharacter = useCallback(
@@ -236,9 +276,13 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
     (st: ShotTypeId) => {
       onUiClick?.();
       onSelectShotType(st);
-      setFlowStep('select_diff');
+      if (flowIntent === 'extra') {
+        onStartExtra({ characterId, shotType: st });
+      } else {
+        setFlowStep('select_diff');
+      }
     },
-    [onSelectShotType, onUiClick],
+    [characterId, flowIntent, onSelectShotType, onStartExtra, onUiClick],
   );
 
   const handlePickDifficultyAndLaunch = useCallback(
@@ -521,8 +565,13 @@ export const TitleMenu: React.FC<TitleMenuProps> = ({
                   <button
                     key={item.id}
                     type="button"
+                    data-menu-item={item.id}
+                    data-locked={item.locked ? 'true' : undefined}
+                    disabled={item.locked}
                     className={`dk-touhou-menu-item ${
                       isActive ? 'dk-touhou-menu-item--active' : ''
+                    } ${item.isExtra ? 'dk-touhou-menu-item--extra' : ''} ${
+                      item.locked ? 'dk-touhou-menu-item--locked' : ''
                     }`}
                     onMouseEnter={() => {
                       if (menuIndex !== idx) {

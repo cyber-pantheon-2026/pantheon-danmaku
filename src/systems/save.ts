@@ -146,6 +146,7 @@ export function createDefaultSave(): DanmakuSaveData {
     capturedSpells: {},
     highestStageReached: 1,
     highestStageCleared: 0,
+    exCleared: 0,
     replays: [],
     settings: {
       locale: 'zh-TW',
@@ -226,6 +227,7 @@ export function sanitizeDanmakuSave(raw: unknown): DanmakuSaveData {
     capturedSpells,
     highestStageReached,
     highestStageCleared,
+    exCleared: nonNegInt(obj.exCleared),
     replays,
     settings: {
       locale,
@@ -346,9 +348,17 @@ export function mergeDanmakuSaves(
     capturedSpells,
     highestStageReached,
     highestStageCleared,
+    exCleared: Math.max(a.exCleared ?? 0, b.exCleared ?? 0),
     replays,
     settings: { ...newerSettings },
   };
+}
+
+export function isExStageUnlocked(save: DanmakuSaveData): boolean {
+  const anyDifficultyClear = Object.values(save.clears ?? {}).some(
+    (count) => (count ?? 0) > 0,
+  );
+  return anyDifficultyClear || (save.highestStageCleared ?? 0) >= 5;
 }
 
 export function recordRunResult(
@@ -358,6 +368,7 @@ export function recordRunResult(
     score: number;
     cleared?: boolean;
     capturedSpells?: string[];
+    isExtra?: boolean;
   },
 ): DanmakuSaveData {
   const next = sanitizeDanmakuSave(save);
@@ -366,9 +377,13 @@ export function recordRunResult(
     next.hiScores[result.difficulty] = Math.floor(result.score);
   }
   if (result.cleared) {
-    next.clears[result.difficulty] = (next.clears[result.difficulty] ?? 0) + 1;
-    next.highestStageReached = 5;
-    next.highestStageCleared = 5;
+    if (result.isExtra) {
+      next.exCleared = (next.exCleared ?? 0) + 1;
+    } else {
+      next.clears[result.difficulty] = (next.clears[result.difficulty] ?? 0) + 1;
+      next.highestStageReached = 5;
+      next.highestStageCleared = 5;
+    }
   }
   if (result.capturedSpells && result.capturedSpells.length > 0) {
     for (const spellId of result.capturedSpells) {

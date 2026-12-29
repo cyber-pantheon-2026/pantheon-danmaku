@@ -7,6 +7,7 @@ import type {
   DifficultyId,
   PlayableCharacterDef,
   ShotTypeId,
+  StageNumber,
 } from '../types/danmaku';
 import { PRINCESS_DEEPSEEK } from '../data/characters';
 import { VICTORY_ENDINGS } from '../data/dialogues';
@@ -35,7 +36,7 @@ function formatCompactPower(powerInt: number): string {
 function createInitialHud(
   difficulty: DifficultyId,
   hiScore: number,
-  startStage: 1 | 2 | 3 | 4 | 5,
+  startStage: StageNumber,
   mode: DanmakuRunMode,
 ): DanmakuHudSnapshot {
   const stageDef = getStageByIndex(startStage);
@@ -73,7 +74,7 @@ export interface GameScreenProps {
   shotType: ShotTypeId;
   difficulty: DifficultyId;
   mode: DanmakuRunMode;
-  startStage: 1 | 2 | 3 | 4 | 5;
+  startStage: StageNumber;
   replay?: DanmakuReplayRecord | null;
   hiScore: number;
   settings: DanmakuSaveData['settings'];
@@ -82,6 +83,7 @@ export interface GameScreenProps {
     score: number;
     cleared?: boolean;
     capturedSpells?: string[];
+    isExtra?: boolean;
   }) => void;
   onStageProgress: (
     reachedStage: 1 | 2 | 3 | 4 | 5,
@@ -485,7 +487,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 className="dk-stage-banner"
               >
                 <div className="dk-stage-banner__eyebrow">
-                  STAGE {hud.stageIndex} / 5
+                  {hud.stageIndex === 6 ? 'EXTRA STAGE · EX' : `STAGE ${hud.stageIndex} / 5`}
                 </div>
                 <div className="dk-stage-banner__title">
                   {pick(hud.stageBanner.title)}
@@ -635,7 +637,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 bossTitle={currentStageDef.bossTitle}
                 bossColor={currentStageDef.bossColor}
                 bossAccent={currentStageDef.bossAccent}
-                bossPortraitUrl={`./sprites/bosses/${currentStageDef.bossSpriteKey}_portrait.webp`}
+                bossPortraitUrl={
+                  currentStageDef.bossSpriteKey === 'dark_deepseek'
+                    ? './sprites/deepseek-portrait.webp'
+                    : `./sprites/bosses/${currentStageDef.bossSpriteKey}_portrait.webp`
+                }
                 princessPortraitUrl={PRINCESS_DEEPSEEK.portraitUrl}
                 onNext={handleAdvanceDialogue}
                 onSkip={handleSkipDialogue}
@@ -1004,7 +1010,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                   })}
                 </div>
                 <div className="dk-victory-stat__val">
-                  STAGE {hud.stageIndex} / 5
+                  {hud.stageIndex === 6 ? 'EXTRA STAGE · EX' : `STAGE ${hud.stageIndex} / 5`}
                 </div>
               </div>
             </div>

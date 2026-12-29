@@ -7,6 +7,7 @@ import type {
   Locale,
   PlayableGirlId,
   ShotTypeId,
+  StageNumber,
 } from './types/danmaku';
 import { CHARACTER_MAP, PLAYABLE_CHARACTERS } from './data/characters';
 import { I18nProvider } from './i18n/I18nContext';
@@ -30,7 +31,7 @@ export default function App() {
   const [characterId, setCharacterId] = useState<PlayableGirlId>('gemini');
   const [shotType, setShotType] = useState<ShotTypeId>('A');
   const [runMode, setRunMode] = useState<DanmakuRunMode>('arcade');
-  const [startStage, setStartStage] = useState<1 | 2 | 3 | 4 | 5>(1);
+  const [startStage, setStartStage] = useState<StageNumber>(1);
   const [activeReplay, setActiveReplay] = useState<DanmakuReplayRecord | null>(
     null,
   );
@@ -151,6 +152,24 @@ export default function App() {
     [],
   );
 
+  const handleStartExtra = useCallback(
+    (config: {
+      characterId: PlayableGirlId;
+      shotType: ShotTypeId;
+    }) => {
+      danmakuAudio.unlock();
+      setCharacterId(config.characterId);
+      setShotType(config.shotType);
+      setDifficulty('hard');
+      setRunMode('extra');
+      setStartStage(6);
+      setActiveReplay(null);
+      setRunKey((k) => k + 1);
+      setScreen('game');
+    },
+    [],
+  );
+
   const handleStartReplay = useCallback((replay: DanmakuReplayRecord) => {
     danmakuAudio.unlock();
     setCharacterId(replay.characterId);
@@ -196,14 +215,16 @@ export default function App() {
       score: number;
       cleared?: boolean;
       capturedSpells?: string[];
+      isExtra?: boolean;
     }) => {
-      if (runMode !== 'arcade') return;
+      if (runMode !== 'arcade' && runMode !== 'extra') return;
       setSave((prev) =>
         recordRunResult(prev, {
           difficulty,
           score: result.score,
           cleared: result.cleared,
           capturedSpells: result.capturedSpells,
+          isExtra: runMode === 'extra' || result.isExtra,
         }),
       );
     },
@@ -232,6 +253,7 @@ export default function App() {
           onUpdateSettings={updateSettings}
           onOpenCloudModal={() => setCloudModalOpen(true)}
           onStartArcade={handleStartArcade}
+          onStartExtra={handleStartExtra}
           onStartPractice={handleStartPractice}
           onStartReplay={handleStartReplay}
           onDeleteReplay={handleDeleteReplay}

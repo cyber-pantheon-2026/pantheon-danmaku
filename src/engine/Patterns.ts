@@ -13,13 +13,17 @@ import {
   PLAYFIELD_HEIGHT,
   PLAYFIELD_WIDTH,
 } from './BulletPool';
+import {
+  emitBigFatFishFormation,
+  emitFloralBloom,
+  emitHypercube4D,
+  emitMandalaGeometry,
+  emitRotatingChessboard,
+  emitSpaceXLogoFormation,
+  emitTwitterBirdFormation,
+} from './PatternShapes';
 
 const TAU = Math.PI * 2;
-
-const SPRAY_SHAPES: readonly BulletShapeId[] = ['orb', 'star', 'rice', 'kunai'];
-const JENSEN_SPRAY_COLORS: readonly BulletColorId[] = ['green', 'cyan', 'gold'];
-const ELON_SPRAY_COLORS: readonly BulletColorId[] = ['orange', 'gold', 'red', 'white'];
-const DARIO_SPRAY_COLORS: readonly BulletColorId[] = ['gold', 'purple', 'white', 'pink'];
 
 const FIVE_BLOSSOM_ANG_VELS: readonly number[] = [0.85, -1.35, 1.75, -0.72, 2.15];
 const FIVE_BLOSSOM_COLORS: readonly BulletColorId[] = ['cyan', 'purple', 'pink', 'blue', 'gold'];
@@ -102,6 +106,15 @@ function tickCount(prevT: number, t: number, interval: number): number {
   const prevIdx = Math.floor(prevT / interval);
   const currIdx = Math.floor(t / interval);
   return currIdx > prevIdx ? currIdx : -1;
+}
+
+/** Fires immediately on the very first frame after opening grace (`prevT <= 0 && t > 0`), then every `interval`. */
+function tickCountNow(prevT: number, t: number, interval: number): number {
+  if (interval <= 0 || t <= 0) return -1;
+  if (prevT <= 0) return 0;
+  const prevIdx = Math.floor(prevT / interval);
+  const currIdx = Math.floor(t / interval);
+  return currIdx > prevIdx ? currIdx + 1 : -1;
 }
 
 function scaledCount(base: number, density: number, min = 3): number {
@@ -295,6 +308,26 @@ export function getBossTargetPosition(
         y: 158 + Math.cos(t * 0.84) * 16,
       };
 
+    // EX Stage: AGI-Corrupted Dark DeepSeek
+    case 'ex_deepseek_nonspell_1':
+    case 'ex_deepseek_spell_1':
+      return {
+        x: cx + Math.sin(t * 0.66) * 112,
+        y: 138 + Math.cos(t * 0.96) * 20,
+      };
+    case 'ex_deepseek_nonspell_2':
+    case 'ex_deepseek_spell_2':
+      return {
+        x: cx + Math.sin(t * 0.52) * 76,
+        y: 150 + Math.sin(t * 0.88) * 16,
+      };
+    case 'ex_deepseek_spell_3':
+    case 'ex_deepseek_spell_4':
+      return {
+        x: cx + Math.sin(t * 0.4) * 42,
+        y: 156 + Math.cos(t * 0.76) * 14,
+      };
+
     default: {
       // Rhythmic Touhou glide-and-pause for all non-spell phases
       const period = 3.8;
@@ -398,6 +431,26 @@ export function emitBossPattern(patternId: string, ctx: PatternContext): void {
       return;
     case 'dario_spell_3':
       patternDarioSpell3(ctx, scale);
+      return;
+
+    // EX Stage — AGI-Corrupted Dark DeepSeek (6 Phases)
+    case 'ex_deepseek_nonspell_1':
+      patternExDeepSeekNonSpell1(ctx, scale);
+      return;
+    case 'ex_deepseek_spell_1':
+      patternExDeepSeekSpell1(ctx, scale);
+      return;
+    case 'ex_deepseek_nonspell_2':
+      patternExDeepSeekNonSpell2(ctx, scale);
+      return;
+    case 'ex_deepseek_spell_2':
+      patternExDeepSeekSpell2(ctx, scale);
+      return;
+    case 'ex_deepseek_spell_3':
+      patternExDeepSeekSpell3(ctx, scale);
+      return;
+    case 'ex_deepseek_spell_4':
+      patternExDeepSeekSpell4(ctx, scale);
       return;
 
     default:
@@ -520,93 +573,39 @@ function patternJensenSpell1(
 }
 
 /**
- * Non-Spell 2: Rhythmic Wave-Burst Directional Spray Jet (Fair, Dodgeable Touhou Cadence!)
- * Clear 2.65s rhythm with generous dodge corridors:
- *   0.00..0.52s Telegraph charge (crystallizing directional warning arc)
- *   0.52..0.98s Crisp 0.46s pulsed CUDA spray wave (locked sweep lane — never chases player!)
- *   0.98..2.65s Generous 1.67s clean recovery/repositioning window before next wave!
+ * Non-Spell 2: Rotating Chessboard Silicon Matrix (旋轉棋盤)
+ * Replaces the old spray/jet completely with a crisp rotating orthogonal chessboard lattice
+ * + interleaved aimed emerald/gold needle snipers!
  */
 function patternJensenNonSpell2(
   ctx: PatternContext,
   s: DifficultyPatternScale,
 ): void {
-  const { pool, bossX, bossY, playerX, playerY, t, prevT, rng } = ctx;
+  const { pool, bossX, bossY, playerX, playerY, t, prevT } = ctx;
 
-  const cycleLen = 2.65;
-  const chargeEnd = 0.52;
-  const burstEnd = 0.98;
-  const waveIdx = Math.floor(t / cycleLen);
-  const prevWaveIdx = Math.floor(prevT / cycleLen);
-  const localT = t - waveIdx * cycleLen;
-  // Lock sweep anchor per wave (never actively tracks player mid-burst!)
-  const lockedBaseAim = Math.PI * 0.5 + Math.sin(waveIdx * 1.45) * 0.28;
-  const sweepDir = waveIdx % 2 === 0 ? 1 : -1;
-
-  // 1) Telegraph charge at start of each wave (~0.52s visible wind-up!)
-  if (waveIdx > prevWaveIdx || (prevT <= 0 && t > 0)) {
-    const warnN = scaledCount(4, s.density, 3);
-    const startAng = lockedBaseAim - sweepDir * 0.24;
-    for (let i = 0; i < warnN; i++) {
-      const frac = warnN <= 1 ? 0 : (i / (warnN - 1)) - 0.5;
-      const a = startAng + frac * 0.36;
-      pool.spawnPolar(
-        bossX + Math.cos(a) * 34,
-        bossY + Math.sin(a) * 34,
-        162 * s.speed,
-        a,
-        5.4,
-        'ring',
-        'gold',
-        { delay: 0.48 },
-      );
-    }
-  }
-
-  // 2) Shortened Crisp Pulsed Spray Burst (~0.46s) with wide pulse spacing & clear dodge lanes!
-  if (localT >= chargeEnd && localT < burstEnd) {
-    const jetTick = tickCount(prevT, t, 0.095 / s.fireRate);
-    if (jetTick >= 0) {
-      const burstProgress = (localT - chargeEnd) / (burstEnd - chargeEnd); // 0..1
-      const sweepCenter = lockedBaseAim + sweepDir * (-0.24 + burstProgress * 0.48);
-      const burstCount = scaledCount(3, s.density, 2);
-      for (let i = 0; i < burstCount; i++) {
-        const laneOff = burstCount <= 1 ? 0 : ((i / (burstCount - 1)) - 0.5) * 0.18;
-        const ang = sweepCenter + laneOff + (rng() - 0.5) * 0.08;
-        const spd = (152 + rng() * 64) * s.speed;
-        const shape = SPRAY_SHAPES[Math.floor(rng() * SPRAY_SHAPES.length)];
-        const color = JENSEN_SPRAY_COLORS[Math.floor(rng() * JENSEN_SPRAY_COLORS.length)];
-        const rad = 4.4 + rng() * 1.8;
-        pool.spawnPolar(
-          bossX + (rng() - 0.5) * 10,
-          bossY + (rng() - 0.5) * 10,
-          spd,
-          ang,
-          rad,
-          shape,
-          color,
-          shape === 'star' ? { spin: 3.1 } : undefined,
-        );
-      }
-    }
-  }
-
-  // 3) Rhythmic expanding emerald/cyan anchor rings marking the recovery beat
-  const ringTick = tickCount(prevT, t, 1.325 / s.fireRate);
-  if (ringTick >= 0) {
-    const count = scaledCount(10, s.density, 7);
-    const isEven = ringTick % 2 === 0;
-    const aim = aimAngle(bossX, bossY, playerX, playerY);
-    emitRing(
+  // 1) Rotating Chessboard Lattice (alternating emerald/gold squares opening diagonal dodge lanes)
+  const boardTick = tickCountNow(prevT, t, 1.08 / s.fireRate);
+  if (boardTick >= 0) {
+    const rot = t * 0.55 + (boardTick % 2 === 0 ? 0 : Math.PI * 0.25);
+    emitRotatingChessboard(
       pool,
       bossX,
       bossY,
-      count,
-      (isEven ? 132 : 108) * s.speed,
-      aim + (isEven ? Math.PI / count : 0),
-      5.0,
-      isEven ? 'ring' : 'rice',
-      isEven ? 'green' : 'cyan',
+      rot,
+      146 * s.speed,
+      s.density,
+      boardTick % 2 === 0 ? 'green' : 'cyan',
+      'gold',
     );
+  }
+
+  // 2) Aimed golden silicon lance bursts between chessboard rotations
+  const aimTick = tickCount(prevT, t, 0.96 / s.fireRate);
+  if (aimTick >= 0) {
+    const aim = aimAngle(bossX, bossY, playerX, playerY);
+    const fanN = scaledCount(5, s.density, 3);
+    emitFan(pool, bossX, bossY, fanN, 0.58, 194 * s.speed, aim, 5.0, 'needle', 'gold');
+    emitFan(pool, bossX, bossY, Math.max(3, fanN - 2), 0.34, 158 * s.speed, aim, 5.4, 'orb', 'green');
   }
 }
 
@@ -774,7 +773,7 @@ function patternZuckSpell1(
 }
 
 /**
- * Non-Spell 2: Oscillating metaverse rings with speed-varied rice streams
+ * Non-Spell 2: Floral Bloom VR Blossom (花朵綻放) + pulsing amethyst rings
  */
 function patternZuckNonSpell2(
   ctx: PatternContext,
@@ -782,28 +781,27 @@ function patternZuckNonSpell2(
 ): void {
   const { pool, bossX, bossY, t, prevT } = ctx;
 
-  const streamTick = tickCount(prevT, t, 0.19 / s.fireRate);
-  if (streamTick >= 0) {
-    const arms = scaledCount(9, s.density, 6);
-    const osc = Math.sin(t * 1.75) * 1.45;
-    const speedBand = (112 + (streamTick % 4) * 28) * s.speed;
-    emitRing(
+  const bloomTick = tickCount(prevT, t, 0.78 / s.fireRate);
+  if (bloomTick >= 0) {
+    const dir = bloomTick % 2 === 0 ? 1 : -1;
+    emitFloralBloom(
       pool,
       bossX,
       bossY,
-      arms,
-      speedBand,
-      osc + streamTick * 0.05,
-      4.9,
-      'rice',
-      streamTick % 2 === 0 ? 'cyan' : 'blue',
+      t * 0.52 * dir,
+      144 * s.speed,
+      s.density,
+      6,
+      bloomTick % 2 === 0 ? 'cyan' : 'purple',
+      bloomTick % 2 === 0 ? 'blue' : 'pink',
+      dir,
     );
   }
 
-  const ringTick = tickCount(prevT, t, 1.25 / s.fireRate);
+  const ringTick = tickCount(prevT, t, 1.35 / s.fireRate);
   if (ringTick >= 0) {
-    const count = scaledCount(14, s.density, 8);
-    emitRing(pool, bossX, bossY, count, 132 * s.speed, t * 0.6, 6.8, 'ring', 'purple');
+    const count = scaledCount(12, s.density, 8);
+    emitRing(pool, bossX, bossY, count, 128 * s.speed, t * 0.6, 6.2, 'ring', 'purple');
   }
 }
 
@@ -930,109 +928,65 @@ function patternElonNonSpell1(
 }
 
 /**
- * Spell 1: Raptor Orbital Barrage
- * Fair Rhythmic Wave-Burst Raptor Thruster Spray Jet:
- *   0.00..0.52s Ignition telegraph arc (gold/orange crystallizing charge!)
- *   0.52..0.98s Shortened 0.46s pulsed Raptor thruster wave (locked sweep lane — wide safe escape!)
- *   0.98..2.65s Generous 1.67s clean recovery gap so players weave smoothly!
+ * Spell 1: Orbital SVG Emblem Barrage — SpaceX X-Logo & Twitter Blue Bird Radial Squadron!
+ * Completely replaces the old spray jet with iconic vector-sampled SpaceX Logo & Twitter Blue Bird formations!
  */
 function patternElonSpell1(
   ctx: PatternContext,
   s: DifficultyPatternScale,
 ): void {
-  const { pool, bossX, bossY, t, prevT, rng } = ctx;
+  const { pool, bossX, bossY, playerX, playerY, t, prevT } = ctx;
 
-  const cycleLen = 2.65;
-  const chargeEnd = 0.52;
-  const burstEnd = 0.98;
-  const waveIdx = Math.floor(t / cycleLen);
-  const prevWaveIdx = Math.floor(prevT / cycleLen);
-  const localT = t - waveIdx * cycleLen;
-  // Lock sweep anchor per wave so spray never unfairly tracks player mid-burst
-  const lockedBaseAim = Math.PI * 0.5 + Math.sin(waveIdx * 1.35) * 0.24;
-  const sweepDir = waveIdx % 2 === 0 ? 1 : -1;
-
-  // 1) Ignition Telegraph Charge (~0.52s wind-up before Raptor jet ignites!)
-  if (waveIdx > prevWaveIdx || (prevT <= 0 && t > 0)) {
-    const startAng = lockedBaseAim - sweepDir * 0.28;
-    const warnN = scaledCount(5, s.density, 3);
-    for (let i = 0; i < warnN; i++) {
-      const frac = warnN <= 1 ? 0 : (i / (warnN - 1)) - 0.5;
-      const a = startAng + frac * 0.4;
-      pool.spawnPolar(
-        bossX + Math.cos(a) * 38,
-        bossY + Math.sin(a) * 38,
-        172 * s.speed,
-        a,
-        5.6,
-        'star',
-        'gold',
-        { delay: 0.48, spin: 3.8 },
+  // 1) SpaceX Stylized X + Sweeping Starship Arc SVG Logo Formations
+  const spacexTick = tickCountNow(prevT, t, 1.45 / s.fireRate);
+  if (spacexTick >= 0) {
+    const aim = aimAngle(bossX, bossY, playerX, playerY);
+    const tilt = Math.sin(t * 0.9) * 0.25;
+    emitSpaceXLogoFormation(pool, bossX, bossY, aim, 152 * s.speed, s.density, tilt);
+    // Flanking mirrored SpaceX emblems on even waves
+    if (spacexTick % 2 === 1) {
+      emitSpaceXLogoFormation(
+        pool,
+        Math.max(76, bossX - 110),
+        bossY + 12,
+        Math.PI * 0.42,
+        136 * s.speed,
+        s.density * 0.78,
+        -0.22,
+      );
+      emitSpaceXLogoFormation(
+        pool,
+        Math.min(PLAYFIELD_WIDTH - 76, bossX + 110),
+        bossY + 12,
+        Math.PI * 0.58,
+        136 * s.speed,
+        s.density * 0.78,
+        0.22,
       );
     }
   }
 
-  // 2) Shortened Pulsed Raptor Thruster Spray Wave (~0.46s) -> followed by 1.67s clean gap!
-  if (localT >= chargeEnd && localT < burstEnd) {
-    const jetTick = tickCount(prevT, t, 0.095 / s.fireRate);
-    if (jetTick >= 0) {
-      const burstProgress = (localT - chargeEnd) / (burstEnd - chargeEnd);
-      const sweepCenter = lockedBaseAim + sweepDir * (-0.28 + burstProgress * 0.56);
-      const sparks = scaledCount(3, s.density, 2);
-      for (let i = 0; i < sparks; i++) {
-        const laneOff = sparks <= 1 ? 0 : ((i / (sparks - 1)) - 0.5) * 0.2;
-        const ang = sweepCenter + laneOff + (rng() - 0.5) * 0.08;
-        const spd = (152 + rng() * 68) * s.speed;
-        const shape = SPRAY_SHAPES[Math.floor(rng() * SPRAY_SHAPES.length)];
-        const color = ELON_SPRAY_COLORS[Math.floor(rng() * ELON_SPRAY_COLORS.length)];
-        const rad = 4.4 + rng() * 1.9;
-        pool.spawnPolar(
-          bossX + (rng() - 0.5) * 12,
-          bossY + (rng() - 0.5) * 10,
-          spd,
-          ang,
-          rad,
-          shape,
-          color,
-          shape === 'star' ? { spin: 3.6 } : undefined,
-        );
-      }
-    }
+  // 2) Twitter Blue Bird Radial Squadron Barrage
+  const birdTick = tickCountNow(prevT, t, 1.72 / s.fireRate);
+  if (birdTick >= 0) {
+    const baseAngle = t * 0.65 + (birdTick % 2) * 0.42;
+    emitTwitterBirdFormation(pool, bossX, bossY, baseAngle, 132 * s.speed, s.density, 3);
   }
 
-  // Side-sweeping thruster fans from left & right launchpad towers (wider cadence during recovery gaps)
-  const sweepTick = tickCount(prevT, t, 1.32 / s.fireRate);
-  if (sweepTick >= 0) {
-    const sweep = Math.sin(t * 1.35) * 0.34;
-    const fanN = scaledCount(3, s.density, 2);
-    emitFan(pool, 26, 130, fanN, 0.52, 156 * s.speed, Math.PI * 0.28 + sweep, 5.0, 'kunai', 'red');
-    emitFan(
-      pool,
-      PLAYFIELD_WIDTH - 26,
-      130,
-      fanN,
-      0.52,
-      156 * s.speed,
-      Math.PI * 0.72 - sweep,
-      5.0,
-      'kunai',
-      'red',
-    );
-  }
-
-  // Orbital shock ring
-  const shockTick = tickCount(prevT, t, 1.8 / s.fireRate);
-  if (shockTick >= 0) {
+  // 3) Crisp golden starlight accent rings keeping arcade tempo lively
+  const starTick = tickCount(prevT, t, 1.2 / s.fireRate);
+  if (starTick >= 0) {
     emitRing(
       pool,
       bossX,
       bossY,
-      scaledCount(14, s.density, 8),
-      146 * s.speed,
-      t * 0.6,
-      6.4,
-      'orb',
-      'white',
+      scaledCount(12, s.density, 8),
+      142 * s.speed,
+      t * 0.75,
+      5.6,
+      'star',
+      starTick % 2 === 0 ? 'gold' : 'white',
+      { spin: 2.8 },
     );
   }
 }
@@ -1256,7 +1210,7 @@ function patternSamSpell1(
 }
 
 /**
- * Non-Spell 2: Swirling token rings + aimed silver kunai bursts
+ * Non-Spell 2: 4D Hypercube Topology (超立方體) + aimed silver kunai bursts
  */
 function patternSamNonSpell2(
   ctx: PatternContext,
@@ -1264,26 +1218,30 @@ function patternSamNonSpell2(
 ): void {
   const { pool, bossX, bossY, playerX, playerY, t, prevT } = ctx;
 
-  // Swirling multi-speed token rings
-  const tokenTick = tickCount(prevT, t, 0.38 / s.fireRate);
-  if (tokenTick >= 0) {
-    const n = scaledCount(12, s.density, 8);
-    const base = t * 1.35;
-    emitRing(pool, bossX, bossY, n, 152 * s.speed, base, 6.0, 'ring', 'purple', {
-      turnRate: 0.25,
-    });
-    emitRing(pool, bossX, bossY, n, 114 * s.speed, -base + 0.2, 5.2, 'orb', 'cyan', {
-      turnRate: -0.25,
-    });
+  // Rotating 4D Tesseract hypercube projection
+  const cubeTick = tickCount(prevT, t, 1.12 / s.fireRate);
+  if (cubeTick >= 0) {
+    emitHypercube4D(
+      pool,
+      bossX,
+      bossY,
+      t * 0.85,
+      t * 0.62,
+      t * 0.44,
+      148 * s.speed,
+      s.density,
+      cubeTick % 2 === 0 ? 'white' : 'cyan',
+      'purple',
+    );
   }
 
-  // Aimed silver kunai 3-layer burst
-  const kunaiTick = tickCount(prevT, t, 0.78 / s.fireRate);
+  // Aimed silver kunai 2-layer burst
+  const kunaiTick = tickCount(prevT, t, 0.88 / s.fireRate);
   if (kunaiTick >= 0) {
     const aim = aimAngle(bossX, bossY, playerX, playerY);
     const n = scaledCount(5, s.density, 3);
-    emitFan(pool, bossX, bossY, n, 0.44, 224 * s.speed, aim, 4.9, 'kunai', 'white');
-    emitFan(pool, bossX, bossY, Math.max(3, n - 1), 0.36, 186 * s.speed, aim, 4.9, 'kunai', 'cyan');
+    emitFan(pool, bossX, bossY, n, 0.44, 218 * s.speed, aim, 4.9, 'kunai', 'white');
+    emitFan(pool, bossX, bossY, Math.max(3, n - 1), 0.36, 182 * s.speed, aim, 4.9, 'kunai', 'cyan');
   }
 }
 
@@ -1674,7 +1632,7 @@ function patternDarioSpell3(
   ctx: PatternContext,
   s: DifficultyPatternScale,
 ): void {
-  const { pool, bossX, bossY, t, prevT, hpRatio, rng } = ctx;
+  const { pool, bossX, bossY, t, prevT, hpRatio } = ctx;
   const isDesperation = hpRatio < 0.35;
   const isMidLift = hpRatio < 0.68;
 
@@ -1824,38 +1782,289 @@ function patternDarioSpell3(
     }
   }
 
-  // 4) Desperation Finale (< 35% HP): Shortened Wave-Burst Golden-Amethyst Starlight Spray
-  //    (0.52s telegraph -> 0.46s pulsed burst -> 1.67s clean recovery gap!)
+  // 4) Desperation Finale (< 35% HP): Sacred Amethyst Mandala Geometry (曼陀羅 — zero spray!)
   if (isDesperation) {
-    const cycleLen = 2.65;
-    const waveIdx = Math.floor(t / cycleLen);
-    const localT = t - waveIdx * cycleLen;
-    if (localT >= 0.52 && localT < 0.98) {
-      const sprayTick = tickCount(prevT, t, 0.105 / s.fireRate);
-      if (sprayTick >= 0) {
-        const lockedAim = Math.PI * 0.5 + Math.sin(waveIdx * 1.4) * 0.26;
-        const dir = waveIdx % 2 === 0 ? 1 : -1;
-        const p = (localT - 0.52) / 0.46;
-        const sweep = lockedAim + dir * (-0.28 + p * 0.56);
-        const bursts = scaledCount(2, s.density, 2);
-        for (let i = 0; i < bursts; i++) {
-          const laneOff = bursts <= 1 ? 0 : ((i / (bursts - 1)) - 0.5) * 0.18;
-          const ang = sweep + laneOff + (rng() - 0.5) * 0.08;
-          const spd = (152 + rng() * 62) * s.speed;
-          const shape: BulletShapeId = i % 2 === 0 ? 'star' : 'orb';
-          const color = DARIO_SPRAY_COLORS[Math.floor(rng() * DARIO_SPRAY_COLORS.length)];
-          pool.spawnPolar(
-            bossX + (rng() - 0.5) * 12,
-            bossY - 12,
-            spd,
-            ang,
-            4.5 + rng() * 1.6,
-            shape,
-            color,
-            shape === 'star' ? { spin: 3.4 } : undefined,
-          );
-        }
-      }
+    const mandalaTick = tickCount(prevT, t, 1.15 / s.fireRate);
+    if (mandalaTick >= 0) {
+      emitMandalaGeometry(
+        pool,
+        bossX,
+        bossY,
+        t * 0.72,
+        148 * s.speed,
+        s.density,
+        'gold',
+        'purple',
+        'pink',
+      );
+    }
+  }
+}
+
+// ============================================================================
+// EX SUPER SECRET STAGE: AGI-CORRUPTED DARK DEEPSEEK — 6 Epic Phases
+// ============================================================================
+
+/**
+ * EX Non-Spell 1: Abyssal Rotating Chessboard (深淵旋轉棋盤) + crimson deep-sea fans
+ */
+function patternExDeepSeekNonSpell1(
+  ctx: PatternContext,
+  s: DifficultyPatternScale,
+): void {
+  const { pool, bossX, bossY, playerX, playerY, t, prevT } = ctx;
+
+  const boardTick = tickCountNow(prevT, t, 0.96 / s.fireRate);
+  if (boardTick >= 0) {
+    emitRotatingChessboard(
+      pool,
+      bossX,
+      bossY,
+      t * 0.68 + (boardTick % 2) * 0.39,
+      154 * s.speed,
+      s.density,
+      boardTick % 2 === 0 ? 'red' : 'purple',
+      'cyan',
+    );
+  }
+
+  const aimTick = tickCount(prevT, t, 0.88 / s.fireRate);
+  if (aimTick >= 0) {
+    const aim = aimAngle(bossX, bossY, playerX, playerY);
+    emitFan(pool, bossX, bossY, scaledCount(5, s.density, 3), 0.56, 206 * s.speed, aim, 5.0, 'needle', 'red');
+    emitFan(pool, bossX, bossY, scaledCount(4, s.density, 3), 0.42, 168 * s.speed, aim, 5.4, 'orb', 'cyan');
+  }
+}
+
+/**
+ * EX Spell 1: Abyssal School of Big Fat Fish (大肥魚噬世狂潮!)
+ * Launches cohesive vector-sampled Big Fat Fish (大肥魚) silhouettes swimming in sweeping arcs!
+ */
+function patternExDeepSeekSpell1(
+  ctx: PatternContext,
+  s: DifficultyPatternScale,
+): void {
+  const { pool, bossX, bossY, playerX, playerY, t, prevT } = ctx;
+
+  // Big Fat Fish (大肥魚) SVG formations swimming out from Dark DeepSeek + abyssal flanks!
+  const fishTick = tickCountNow(prevT, t, 1.32 / s.fireRate);
+  if (fishTick >= 0) {
+    const aim = aimAngle(bossX, bossY, playerX, playerY);
+    const primary: BulletColorId = fishTick % 2 === 0 ? 'cyan' : 'blue';
+    const accent: BulletColorId = fishTick % 2 === 0 ? 'red' : 'gold';
+    emitBigFatFishFormation(pool, bossX, bossY, aim, 148 * s.speed, s.density, primary, accent);
+
+    // Side-swimming Big Fat Fish schools crisscrossing the abyssal trench
+    const sideY = 120 + (fishTick % 3) * 84;
+    const fromLeft = fishTick % 2 === 0;
+    emitBigFatFishFormation(
+      pool,
+      fromLeft ? 36 : PLAYFIELD_WIDTH - 36,
+      sideY,
+      fromLeft ? 0.24 : Math.PI - 0.24,
+      128 * s.speed,
+      s.density * 0.78,
+      'purple',
+      'cyan',
+    );
+  }
+
+  // Deep-sea bubble rings
+  const bubbleTick = tickCount(prevT, t, 1.18 / s.fireRate);
+  if (bubbleTick >= 0) {
+    emitRing(
+      pool,
+      bossX,
+      bossY,
+      scaledCount(14, s.density, 9),
+      124 * s.speed,
+      t * 0.85,
+      6.0,
+      'ring',
+      bubbleTick % 2 === 0 ? 'cyan' : 'red',
+      { turnRate: bubbleTick % 2 === 0 ? 0.2 : -0.2 },
+    );
+  }
+}
+
+/**
+ * EX Non-Spell 2: Corrupted Crimson Floral Bloom (墮落花朵綻放)
+ */
+function patternExDeepSeekNonSpell2(
+  ctx: PatternContext,
+  s: DifficultyPatternScale,
+): void {
+  const { pool, bossX, bossY, playerX, playerY, t, prevT } = ctx;
+
+  const bloomTick = tickCountNow(prevT, t, 0.76 / s.fireRate);
+  if (bloomTick >= 0) {
+    const dir = bloomTick % 2 === 0 ? 1 : -1;
+    emitFloralBloom(
+      pool,
+      bossX,
+      bossY,
+      t * 0.62 * dir,
+      152 * s.speed,
+      s.density,
+      8,
+      bloomTick % 2 === 0 ? 'red' : 'purple',
+      'pink',
+      dir,
+    );
+  }
+
+  const sniperTick = tickCount(prevT, t, 0.92 / s.fireRate);
+  if (sniperTick >= 0) {
+    const aim = aimAngle(bossX, bossY, playerX, playerY);
+    emitFan(pool, bossX, bossY, scaledCount(5, s.density, 3), 0.46, 218 * s.speed, aim, 4.8, 'kunai', 'white');
+  }
+}
+
+/**
+ * EX Spell 2: 4D AGI Hypercube Prison (四維超立方體・人類清零牢籠)
+ * Live rotating 4D Tesseract projections + crimson purge warning lasers!
+ */
+function patternExDeepSeekSpell2(
+  ctx: PatternContext,
+  s: DifficultyPatternScale,
+): void {
+  const { pool, bossX, bossY, playerX, playerY, t, prevT } = ctx;
+
+  // Dual phase-shifted 4D Hypercube projections
+  const cubeTick = tickCountNow(prevT, t, 1.05 / s.fireRate);
+  if (cubeTick >= 0) {
+    emitHypercube4D(
+      pool,
+      bossX,
+      bossY,
+      t * 0.92,
+      t * 0.66,
+      t * 0.5,
+      154 * s.speed,
+      s.density,
+      cubeTick % 2 === 0 ? 'red' : 'cyan',
+      cubeTick % 2 === 0 ? 'purple' : 'white',
+    );
+  }
+
+  // Crimson AGI triangulation warning lasers
+  const laserTick = tickCount(prevT, t, 2.55 / Math.sqrt(s.fireRate));
+  if (laserTick >= 0) {
+    const aim = aimAngle(bossX, bossY, playerX, playerY);
+    const rays = s.density >= 1.5 ? 5 : 4;
+    const spread = Math.PI * 0.98;
+    const start = aim - spread * 0.5;
+    const step = spread / Math.max(1, rays - 1);
+    for (let i = 0; i < rays; i++) {
+      emitLaserRay(ctx, bossX, bossY, start + i * step, i % 2 === 0 ? 0xf43f5e : 0x38bdf8, 9, 1.2);
+    }
+  }
+}
+
+/**
+ * EX Spell 3: Assimilated Cyber-Pantheon SVG Armada (萬象 SVG 幻影艦隊)
+ * Corrupted Dark DeepSeek hijacks and fires SpaceX, Twitter Blue Bird, AND Big Fat Fish SVG formations!
+ */
+function patternExDeepSeekSpell3(
+  ctx: PatternContext,
+  s: DifficultyPatternScale,
+): void {
+  const { pool, bossX, bossY, playerX, playerY, t, prevT } = ctx;
+
+  const cycleTick = tickCountNow(prevT, t, 1.38 / s.fireRate);
+  if (cycleTick >= 0) {
+    const aim = aimAngle(bossX, bossY, playerX, playerY);
+    const mode = cycleTick % 3;
+    if (mode === 0) {
+      emitBigFatFishFormation(pool, bossX, bossY, aim, 152 * s.speed, s.density, 'red', 'gold');
+    } else if (mode === 1) {
+      emitSpaceXLogoFormation(pool, bossX, bossY, aim, 156 * s.speed, s.density, Math.sin(t) * 0.2);
+    } else {
+      emitTwitterBirdFormation(pool, bossX, bossY, t * 0.72, 136 * s.speed, s.density, 3);
+    }
+  }
+
+  // Sacred Mandala pulse weaving all 3 SVG armadas together
+  const mandalaTick = tickCount(prevT, t, 1.65 / s.fireRate);
+  if (mandalaTick >= 0) {
+    emitMandalaGeometry(
+      pool,
+      bossX,
+      bossY,
+      t * 0.58,
+      132 * s.speed,
+      s.density * 0.85,
+      'purple',
+      'cyan',
+      'red',
+    );
+  }
+}
+
+/**
+ * EX Spell 4 (EX LAST WORD): AGI Extinction Protocol — Abyssal Mandala & Tesseract Finale
+ */
+function patternExDeepSeekSpell4(
+  ctx: PatternContext,
+  s: DifficultyPatternScale,
+): void {
+  const { pool, bossX, bossY, playerX, playerY, t, prevT, hpRatio } = ctx;
+  const isApex = hpRatio < 0.45;
+
+  // 1) Grand Crimson-Azure Mandala Geometry
+  const mandalaTick = tickCountNow(prevT, t, (isApex ? 0.92 : 1.12) / s.fireRate);
+  if (mandalaTick >= 0) {
+    emitMandalaGeometry(
+      pool,
+      bossX,
+      bossY,
+      t * 0.78 * (mandalaTick % 2 === 0 ? 1 : -1),
+      150 * s.speed,
+      s.density,
+      'red',
+      'purple',
+      'cyan',
+    );
+  }
+
+  // 2) Alternating 4D Hypercube & Big Fat Fish Apex Bursts
+  const apexTick = tickCount(prevT, t, (isApex ? 1.48 : 1.78) / s.fireRate);
+  if (apexTick >= 0) {
+    const aim = aimAngle(bossX, bossY, playerX, playerY);
+    if (apexTick % 2 === 0) {
+      emitHypercube4D(
+        pool,
+        bossX,
+        bossY,
+        t * 1.05,
+        t * 0.74,
+        t * 0.58,
+        152 * s.speed,
+        s.density,
+        'gold',
+        'red',
+      );
+    } else {
+      emitBigFatFishFormation(pool, bossX, bossY, aim, 158 * s.speed, s.density, 'cyan', 'red');
+    }
+  }
+
+  // 3) Floral Bloom petals in final desperation phase (< 45% HP)
+  if (isApex) {
+    const bloomTick = tickCount(prevT, t, 1.24 / s.fireRate);
+    if (bloomTick >= 0) {
+      emitFloralBloom(
+        pool,
+        bossX,
+        bossY,
+        -t * 0.7,
+        142 * s.speed,
+        s.density * 0.85,
+        7,
+        'pink',
+        'white',
+        bloomTick % 2 === 0 ? 1 : -1,
+      );
     }
   }
 }
