@@ -1,6 +1,12 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { DanmakuSaveData, Locale } from '../types/danmaku';
 import { useI18n } from '../i18n/I18nContext';
+import {
+  getPwaInstallState,
+  promptPwaInstall,
+  subscribePwaInstall,
+  type PwaInstallState,
+} from '../systems/pwaInstall';
 
 const LOCALE_OPTIONS: Array<{ id: Locale; label: string }> = [
   { id: 'zh-TW', label: '繁中' },
@@ -26,6 +32,11 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
   onUiClick,
 }) => {
   const { locale, setLocale, pick } = useI18n();
+  const [pwaState, setPwaState] = useState<PwaInstallState>(() => getPwaInstallState());
+
+  useEffect(() => {
+    return subscribePwaInstall(setPwaState);
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -242,6 +253,50 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Subtle In-App PWA Install (Hidden automatically when already standalone) */}
+        {!pwaState.isStandalone && (pwaState.canPrompt || pwaState.isIosSafari) && (
+          <div className="dk-opt-block" data-testid="pwa-install-section">
+            <div className="dk-opt-block__top">
+              <span className="dk-opt-label">
+                {pick({
+                  'zh-TW': '📲 安裝應用程式 (PWA)',
+                  en: '📲 Install App (PWA)',
+                  ja: '📲 アプリをインストール (PWA)',
+                })}
+              </span>
+              {pwaState.canPrompt && (
+                <button
+                  type="button"
+                  className="dk-btn dk-btn--sm dk-btn--primary"
+                  data-testid="pwa-install-btn"
+                  onClick={() => {
+                    onUiClick?.();
+                    void promptPwaInstall();
+                  }}
+                >
+                  {pick({
+                    'zh-TW': '📲 安裝至主畫面 (PWA)',
+                    en: '📲 Install to Home Screen (PWA)',
+                    ja: '📲 ホーム画面に追加 (PWA)',
+                  })}
+                </button>
+              )}
+            </div>
+            {!pwaState.canPrompt && pwaState.isIosSafari && (
+              <div
+                data-testid="pwa-ios-hint"
+                style={{ fontSize: '0.78rem', opacity: 0.85, marginTop: '6px', lineHeight: 1.4 }}
+              >
+                {pick({
+                  'zh-TW': 'iOS Safari：點擊底部「分享」按鈕 ➔ 選擇「加入主畫面」，即可全螢幕遊玩',
+                  en: 'iOS Safari: Tap the Share button ➔ "Add to Home Screen" for fullscreen play',
+                  ja: 'iOS Safari：下部の「共有」ボタン ➔「ホーム画面に追加」で全画面プレイ可能',
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Google Drive Cloud Save */}
         <div className="dk-modal-actions">
